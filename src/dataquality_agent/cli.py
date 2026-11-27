@@ -87,6 +87,41 @@ def _cmd_eval(args) -> int:
     return 0
 
 
+def _cmd_serve(args) -> int:
+    """起 FastAPI + 静态 dashboard（现场可交互 demo）。"""
+    import os
+
+    from dataquality_agent.api.main import create_app
+    from dataquality_agent.api.wiring import build_demo_runtime
+    from dataquality_agent.config import load_env
+
+    data_dir = _data_dir(args)
+    if not (data_dir / "olist_orders_dataset.csv").exists():
+        print(f"Sample data not found ({data_dir}), run first: dqagent init --dir {args.dir}", file=sys.stderr)
+        return 1
+
+    load_env(Path(args.dir) / ".env")
+    if not os.environ.get("DEEPSEEK_API_KEY"):
+        print("提示：未配置 DEEPSEEK_API_KEY。检测层（L0/L1）可离线运行；归因/整改/报告需 key。",
+              file=sys.stderr)
+
+    settings = Settings(data_dir=str(data_dir), db_path=str(data_dir / "warehouse.duckdb"),
+                        checkpoint_path=str(Path(args.dir) / "checkpoints.sqlite"))
+    runtime, demo, wh = build_demo_runtime(settings)
+
+    static_dir = str(Path(__file__).resolve().parents[2] / "app")
+    app = create_app(runtime, static_dir=static_dir, demo=demo, warehouse=wh)
+
+    import uvicorn
+
+    if not args.no_scheduler:
+        from dataquality_agent.api.scheduler import create_scheduler
+        scheduler = create_scheduler(runtime, interval_minutes=60)
+        scheduler.start()
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dqagent", description="Data quality patrol agent CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -108,6 +143,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("eval", help="Deterministic eval")
     p.add_argument("--dir", required=True)
     p.set_defaults(func=_cmd_eval)
+
+    p = sub.add_parser("serve", help="Start the FastAPI + dashboard demo server")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--no-scheduler", action="store_true", help="disable the periodic patrol scheduler")
+    p.set_defaults(func=_cmd_serve)
 
     args = parser.parse_args(argv)
     return args.func(args)

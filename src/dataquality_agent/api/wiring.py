@@ -12,8 +12,10 @@ from dataquality_agent.agents.hitl import make_approve_node
 from dataquality_agent.agents.inspect import make_inspect_node
 from dataquality_agent.agents.remediate import make_remediate_node
 from dataquality_agent.agents.report import make_report_node
+from dataquality_agent.api.demo import DEMO_SPECS, DemoController
 from dataquality_agent.api.runtime import PatrolRuntime, RunStore
 from dataquality_agent.config import Settings
+from dataquality_agent.data.injector import Injector
 from dataquality_agent.data.lineage import Lineage
 from dataquality_agent.data.warehouse import Warehouse
 from dataquality_agent.llm import DeepSeekClient, LLMAdapter
@@ -30,11 +32,15 @@ def _build_tracer_backend() -> LangfuseBackend:
     )
 
 
-def build_runtime(settings: Settings | None = None) -> PatrolRuntime:
-    """装配完整巡检图（巡检→薄归因→整改→审批→报告），返回 PatrolRuntime。
+def build_demo_runtime(settings: Settings | None = None):
+    """装配 demo 完整件，共享同一 DuckDB 连接，返回 (runtime, demo_controller, adapter)。
 
-    归因走「确定性证据装配 + 单一 LLM 调用」的薄 Agent（证据一等）；模型走 DeepSeek function calling；
-    HITL 用 SqliteSaver（SQLite 持久化，审批状态跨进程重启不丢，生产可换 Postgres）。
+    - runtime：完整巡检图（巡检→薄归因→整改→审批→报告）。
+    - demo_controller：reset（重建干净数仓）+ inject（现场注入 5 类故障）闭包，复用同一 warehouse 连接。
+    - adapter：DuckDBAdapter（供 /warehouse 五层概览端点）。
+
+    归因走「确定性证据装配 + 单一 LLM 调用」的薄 Agent；模型走 DeepSeek function calling；
+    HITL 用 SqliteSaver（审批状态跨进程重启不丢）。
     """
     settings = settings or Settings()
     warehouse = Warehouse(settings)
@@ -58,4 +64,22 @@ def build_runtime(settings: Settings | None = None) -> PatrolRuntime:
         checkpointer=checkpointer,
     )
     run_store = RunStore(str(Path(settings.checkpoint_path).with_name("runs.sqlite")))
-    return PatrolRuntime(graph, run_store, tracer=adapter.tracer, cost_ledger=adapter.cost_ledger)
+    runtime = PatrolRuntime(graph, run_store, tracer=adapter.tracer, cost_ledger=adapter.cost_ledger)
+
+    injector = Injector(settings)
+
+    def _reset() -> None:
+        warehouse.build()  # 复用同一 warehouse 连接，重建干净数仓（覆盖注入的故障）
+
+    def _inject() -> int:
+        gt = injector.run(conn, DEMO_SPECS)  # 复用同一 conn，现场注入 5 类故障
+        return len(gt.injections)
+
+    demo = DemoController(reset_fn=_reset, inject_fn=_inject)
+    return runtime, demo, wh
+
+
+def build_runtime(settings: Settings | None = None) -> PatrolRuntime:
+    """装配完整巡检图并返回 PatrolRuntime（demo 控制器/适配器留给 serve 命令用）。"""
+    runtime, _, _ = build_demo_runtime(settings)
+    return runtime

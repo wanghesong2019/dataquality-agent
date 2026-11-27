@@ -11,13 +11,13 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from dataquality_agent.api.main import create_app
 from dataquality_agent.api.scheduler import create_scheduler
-from dataquality_agent.api.wiring import build_runtime
+from dataquality_agent.api.wiring import build_demo_runtime
 from dataquality_agent.config import load_env
 
 load_env(ROOT / ".env")
 
-runtime = build_runtime()
-app = create_app(runtime, static_dir=str(ROOT / "app"))
+runtime, demo, wh = build_demo_runtime()
+app = create_app(runtime, static_dir=str(ROOT / "app"), demo=demo, warehouse=wh)
 
 if __name__ == "__main__":
     import uvicorn

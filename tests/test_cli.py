@@ -74,3 +74,32 @@ def test_run_prints_report(monkeypatch, capsys, tmp_path):
     assert rc == 0
     assert "patrol complete" in out      # report.summary printed
     assert "run_id=abc12345" in out
+
+
+def test_serve_no_key_hint(monkeypatch, capsys, tmp_path):
+    import dataquality_agent.api.wiring as wiring
+    import uvicorn
+    from dataquality_agent import cli
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "olist_orders_dataset.csv").write_text("")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+
+    captured = {}
+
+    def fake_build_demo_runtime(settings):
+        return object(), object(), object()
+
+    def fake_uvicorn_run(app, host="0.0.0.0", port=8000, **kwargs):
+        captured["host"] = host
+        captured["port"] = port
+
+    monkeypatch.setattr(wiring, "build_demo_runtime", fake_build_demo_runtime)
+    monkeypatch.setattr(uvicorn, "run", fake_uvicorn_run)
+
+    rc = cli.main(["serve", "--dir", str(tmp_path), "--host", "127.0.0.1",
+                   "--port", "9000", "--no-scheduler"])
+    out = capsys.readouterr()
+    assert rc == 0
+    assert "DEEPSEEK_API_KEY" in out.err  # 无 key 提示（stderr）
+    assert captured["port"] == 9000
