@@ -1,6 +1,7 @@
-"""dqagent CLI：开箱即用的命令行入口（init / detect / run / eval）。"""
+"""dqagent CLI：开箱即用的命令行入口（init / detect / run / eval / serve）。"""
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from dataquality_agent.config import Settings
@@ -60,9 +61,15 @@ def _cmd_run(args) -> int:
     runtime = build_runtime(settings)
     print("Running patrol (detect -> diagnose -> remediate -> approve)...", flush=True)
     result = runtime.trigger()
-    state = runtime.get(result["run_id"])["state"]
+    # 异步触发：轮询到图跑完（completed）或停在高危审批（awaiting_approval）
+    while True:
+        got = runtime.get(result["run_id"])
+        if got["status"] != "running":
+            break
+        time.sleep(0.2)
+    state = got["state"]
     print(format_run_report(state))
-    print(f"run_id={result['run_id']} status={result['status']}")
+    print(f"run_id={result['run_id']} status={got['status']}")
     return 0
 
 

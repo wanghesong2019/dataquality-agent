@@ -1,4 +1,5 @@
 import sqlite3
+import time
 
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import MemorySaver
@@ -37,11 +38,12 @@ def test_patrol_awaiting_approval_and_resume():
     runtime = PatrolRuntime(_mock_graph(high_risk=True))
     client = TestClient(create_app(runtime))
 
-    # 触发巡检 → 高危 → 停在审批
+    # 触发巡检 → 异步 running → 轮询到高危审批点
     resp = client.post("/patrol")
     assert resp.status_code == 200
     run_id = resp.json()["run_id"]
-    assert resp.json()["status"] == "awaiting_approval"
+    assert resp.json()["status"] == "running"
+    _wait_status(client, run_id, "awaiting_approval")
 
     # 审批通过 → 恢复 → 完成
     resp = client.post(f"/patrol/{run_id}/approve", json={"decision": {"0": "approved"}})
@@ -59,7 +61,9 @@ def test_patrol_completes_without_approval():
     runtime = PatrolRuntime(_mock_graph(high_risk=False))
     client = TestClient(create_app(runtime))
     resp = client.post("/patrol")
-    assert resp.json()["status"] == "completed"
+    run_id = resp.json()["run_id"]
+    assert resp.json()["status"] == "running"
+    _wait_status(client, run_id, "completed")
 
 
 def test_patrol_unknown_run_id_404():
@@ -83,6 +87,7 @@ def test_restart_recovery(tmp_path):
 
     r1 = PatrolRuntime(_persistent_graph(cp), RunStore(store))
     r1.trigger("abc")
+    _wait_runtime_status(r1, "abc", "awaiting_approval")  # 等后台线程跑到审批点
 
     # 模拟重启：新 runtime 实例，同一 checkpoint + RunStore 文件
     r2 = PatrolRuntime(_persistent_graph(cp), RunStore(store))
@@ -98,6 +103,7 @@ def test_restart_get_restores_state(tmp_path):
 
     r1 = PatrolRuntime(_persistent_graph(cp), RunStore(store))
     r1.trigger("abc")
+    _wait_runtime_status(r1, "abc", "awaiting_approval")  # 等后台线程跑到审批点
 
     # 模拟重启：新实例无内存缓存，get 走 run_store + checkpointer 恢复分支
     r2 = PatrolRuntime(_persistent_graph(cp), RunStore(store))
@@ -160,3 +166,50 @@ def test_demo_reset_and_inject_endpoints():
     assert client.post("/demo/reset").json() == {"status": "reset"}
     assert client.post("/demo/inject").json() == {"status": "injected", "injected": 5}
     assert calls == ["reset", "inject"]
+
+
+def _wait_status(client, run_id, target, timeout=5.0):
+    """轮询 client GET /patrol/{run_id} 直到 status == target。"""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = client.get(f"/patrol/{run_id}").json()
+        if last["status"] == target:
+            return last
+        time.sleep(0.01)
+    raise AssertionError(f"run {run_id} 未在 {timeout}s 内到达 {target}，最后状态 {last}")
+
+
+def _wait_runtime_status(runtime, run_id, target, timeout=5.0):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = runtime.get(run_id)
+        if last["status"] == target:
+            return last
+        time.sleep(0.01)
+    raise AssertionError(f"run {run_id} 未在 {timeout}s 内到达 {target}，最后状态 {last}")
+
+
+def test_trigger_async_returns_running_then_completes():
+    """异步触发：trigger 立即返回 running，图在后台线程跑（慢 inspect 阻塞证明异步）。"""
+
+    def slow_inspect(state):
+        time.sleep(0.3)
+        return {"anomalies": [Anomaly(type="orphan", table="order_items")]}
+
+    def diagnose(state):
+        return {"diagnoses": [Diagnosis(root_cause_category="upstream task failure", confidence=0.9)]}
+
+    def remediate(state):
+        return {"remediations": [Remediation(action_type="fix_sql", sql_or_suggestion="DELETE", risk_level="low")]}
+
+    def report(state):
+        return {"report": Report(summary="done")}
+
+    graph = build_graph(slow_inspect, diagnose, remediate, make_approve_node(), report,
+                        checkpointer=MemorySaver())
+    rt = PatrolRuntime(graph)
+    rid = rt.trigger()["run_id"]
+    assert rt.get(rid)["status"] == "running"  # 立即返回，图在后台
+    _wait_runtime_status(rt, rid, "completed")
