@@ -142,3 +142,21 @@ def test_get_returns_trace_and_cost():
     got = rt.get(rid)
     assert "trace" in got and isinstance(got["trace"], list)
     assert "cost" in got and "total_tokens" in got["cost"]
+
+
+def test_demo_reset_and_inject_endpoints():
+    from dataquality_agent.api.demo import DemoController
+    calls = []
+
+    def _reset():
+        calls.append("reset")
+
+    def _inject():
+        calls.append("inject")
+        return 5
+
+    demo = DemoController(reset_fn=_reset, inject_fn=_inject)
+    client = TestClient(create_app(PatrolRuntime(_mock_graph()), demo=demo))
+    assert client.post("/demo/reset").json() == {"status": "reset"}
+    assert client.post("/demo/inject").json() == {"status": "injected", "injected": 5}
+    assert calls == ["reset", "inject"]

@@ -10,10 +10,11 @@ class ApprovalRequest(BaseModel):
     decision: dict[str, str]  # {"0": "approved", "1": "rejected"}，下标对应待审批方案顺序
 
 
-def create_app(runtime: PatrolRuntime, static_dir: str | None = None) -> FastAPI:
+def create_app(runtime: PatrolRuntime, static_dir: str | None = None, demo=None) -> FastAPI:
     """用注入的 runtime 创建 FastAPI 应用（可测试、可替换）。
 
     static_dir 不为空时，把该目录（前端 dashboard）静态挂到 /。
+    demo（DemoController）不为空时，注册 /demo/reset + /demo/inject 演示编排端点。
     """
     app = FastAPI(title="DQAgent 数据质量巡检")
 
@@ -42,6 +43,17 @@ def create_app(runtime: PatrolRuntime, static_dir: str | None = None) -> FastAPI
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    if demo is not None:
+        @app.post("/demo/reset")
+        def demo_reset():
+            demo.reset_fn()
+            return {"status": "reset"}
+
+        @app.post("/demo/inject")
+        def demo_inject():
+            n = demo.inject_fn()
+            return {"status": "injected", "injected": n}
 
     if static_dir:
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")

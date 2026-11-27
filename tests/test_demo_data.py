@@ -189,3 +189,16 @@ def test_inject_faults_applies_all_five():
     assert len(tables["products"]) == 0
     # join_fanout 生效：卖家主键重复（维度表重复 → JOIN 膨胀根因）
     assert (tables["sellers"].groupby("seller_id").size() > 1).sum() == 2
+
+
+def test_build_demo_dataset_inject_flag(tmp_path):
+    from dataquality_agent.data.warehouse import ODS_FILES
+    tables = _mini_olist()
+    for name, filename in ODS_FILES.items():
+        if name in tables:
+            tables[name].to_csv(tmp_path / filename, index=False)
+    clean = demo.build_demo_dataset(str(tmp_path), n=6, seed=0, inject=False)
+    assert clean["orders"]["order_id"].is_unique
+    assert (clean["products"]["product_weight_g"].astype(float) >= 0).all()
+    faulted = demo.build_demo_dataset(str(tmp_path), n=6, seed=0, inject=True)
+    assert (faulted["orders"].groupby("order_id").size() > 1).any()

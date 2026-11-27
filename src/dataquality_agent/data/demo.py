@@ -190,12 +190,16 @@ def inject_faults(tables: dict[str, pd.DataFrame], seed: int = 0) -> dict[str, p
     }
 
 
-def build_demo_dataset(src_dir, n: int = 5000, seed: int = 0) -> dict[str, pd.DataFrame]:
-    """端到端策展：读全量 Olist → 采样 → 清基线 → 注入故障。"""
+def build_demo_dataset(src_dir, n: int = 5000, seed: int = 0, inject: bool = True) -> dict[str, pd.DataFrame]:
+    """端到端策展：读全量 Olist → 采样 → 清基线 → [注入故障]。
+
+    inject=False 时停在干净基线（供 demo「注入前」对照画面 / --clean-out 写干净 CSV）。
+    """
     tables = read_olist(src_dir)
     tables = sample_subset(tables, n, seed)
     tables = clean_baseline(tables)
-    tables = inject_faults(tables, seed)
+    if inject:
+        tables = inject_faults(tables, seed)
     return tables
 
 
