@@ -58,4 +58,4 @@ def build_runtime(settings: Settings | None = None) -> PatrolRuntime:
         checkpointer=checkpointer,
     )
     run_store = RunStore(str(Path(settings.checkpoint_path).with_name("runs.sqlite")))
-    return PatrolRuntime(graph, run_store)
+    return PatrolRuntime(graph, run_store, tracer=adapter.tracer, cost_ledger=adapter.cost_ledger)

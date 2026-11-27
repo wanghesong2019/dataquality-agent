@@ -132,3 +132,13 @@ def test_runstore_concurrent_writes(tmp_path):
         t.join()
     assert errors == []
     assert len(store.list_ids()) == 20
+
+
+def test_get_returns_trace_and_cost():
+    from dataquality_agent.observability.tracing import Tracer
+    from dataquality_agent.models import CostLedger
+    rt = PatrolRuntime(_mock_graph(high_risk=False), tracer=Tracer(), cost_ledger=CostLedger())
+    rid = rt.trigger()["run_id"]
+    got = rt.get(rid)
+    assert "trace" in got and isinstance(got["trace"], list)
+    assert "cost" in got and "total_tokens" in got["cost"]

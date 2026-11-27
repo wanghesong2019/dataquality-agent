@@ -5,6 +5,8 @@ import uuid
 
 from langgraph.types import Command
 
+from dataquality_agent.observability.tracing import span_to_dict
+
 
 def _serialize(value):
     """把 state 里的 Pydantic 模型递归转成 dict（供 JSON 返回）。"""
@@ -53,10 +55,13 @@ class PatrolRuntime:
     - run_store（可选）：持久 run 元数据；配了之后进程重启 list_runs/approve 仍可用。
     """
 
-    def __init__(self, graph, run_store: RunStore | None = None):
+    def __init__(self, graph, run_store: RunStore | None = None,
+                 tracer=None, cost_ledger=None):
         self.graph = graph
         self._runs: dict[str, dict] = {}  # 内存缓存 state（当前进程 get 用）
         self.run_store = run_store
+        self.tracer = tracer            # 可观测 Trace（Tracer），None 则不追踪
+        self.cost_ledger = cost_ledger  # 成本台账（CostLedger），None 则零值
 
     def _config(self, run_id: str) -> dict:
         return {"configurable": {"thread_id": run_id}}
@@ -72,6 +77,24 @@ class PatrolRuntime:
             self.run_store.save(run_id, status)
         return {"run_id": run_id, "status": status}
 
+    def _trace_payload(self) -> list:
+        """trace 载荷：Tracer 根 span 树 → 无环 JSON（可观测前端用）。"""
+        if self.tracer is None:
+            return []
+        return [span_to_dict(r) for r in self.tracer.roots]
+
+    def _cost_payload(self) -> dict:
+        """成本载荷：CostLedger 累计值 + 按节点聚合（summary_by_name）。"""
+        if self.cost_ledger is None:
+            return {"total_tokens": 0, "total_cost": 0.0, "llm_calls": 0, "by_name": {}}
+        by_name = self.tracer.summary_by_name() if self.tracer is not None else {}
+        return {
+            "total_tokens": self.cost_ledger.total_tokens,
+            "total_cost": self.cost_ledger.total_cost,
+            "llm_calls": self.cost_ledger.llm_calls,
+            "by_name": by_name,
+        }
+
     def get(self, run_id: str) -> dict:
         run = self._runs.get(run_id)
         if run is None:
@@ -80,8 +103,10 @@ class PatrolRuntime:
                 raise KeyError(f"unknown run_id: {run_id}")
             state = self.graph.get_state(self._config(run_id)).values
             status = self.run_store.load(run_id)["status"]
-            return {"run_id": run_id, "status": status, "state": _serialize(state)}
-        return {"run_id": run_id, "status": run["status"], "state": _serialize(run["state"])}
+            return {"run_id": run_id, "status": status, "state": _serialize(state),
+                    "trace": self._trace_payload(), "cost": self._cost_payload()}
+        return {"run_id": run_id, "status": run["status"], "state": _serialize(run["state"]),
+                "trace": self._trace_payload(), "cost": self._cost_payload()}
 
     def approve(self, run_id: str, decision: dict) -> dict:
         run = self._runs.get(run_id)
