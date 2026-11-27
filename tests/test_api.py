@@ -213,3 +213,22 @@ def test_trigger_async_returns_running_then_completes():
     rid = rt.trigger()["run_id"]
     assert rt.get(rid)["status"] == "running"  # 立即返回，图在后台
     _wait_runtime_status(rt, rid, "completed")
+
+
+def test_warehouse_overview_layering():
+    from dataquality_agent.api.warehouse import build_warehouse_overview
+
+    class _A:
+        def list_tables(self):
+            return ["orders", "dwd_orders", "dim_date", "daily_metrics", "ads_order_wide"]
+
+        def row_count(self, t):
+            return 10
+
+    ov = build_warehouse_overview(_A())
+    assert ov["layers"]["ods"] == ["orders"]
+    assert ov["layers"]["dwd"] == ["dwd_orders"]
+    assert ov["layers"]["dim"] == ["dim_date"]
+    assert ov["layers"]["dws"] == ["daily_metrics"]
+    assert ov["layers"]["ads"] == ["ads_order_wide"]
+    assert ("orders", "dwd_orders") in ov["edges"]
