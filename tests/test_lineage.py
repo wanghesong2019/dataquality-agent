@@ -64,3 +64,15 @@ def test_lineage_edges():
     # 构建边 → DWS
     assert ("dwd_reviews", "seller_metrics") in edges
     assert ("dwd_payments", "payment_summary") in edges
+
+
+def test_build_lineage_covers_five_layers():
+    L = Lineage()
+    assert L.build_upstream("dim_customer") == ["dwd_customers"]
+    assert L.build_upstream("dim_seller") == ["dwd_sellers"]
+    assert L.build_upstream("dim_product") == ["dwd_products"]
+    assert L.build_upstream("dim_geolocation") == ["dwd_geolocation"]
+    assert L.build_upstream("dim_date") == ["dwd_orders"]
+    assert set(L.build_upstream("ads_order_wide")) == {
+        "dwd_order_items", "dwd_orders", "dim_product", "dim_seller", "dim_customer"}
+    assert L.build_upstream("ads_gmv_daily_board") == ["daily_metrics", "dim_date"]

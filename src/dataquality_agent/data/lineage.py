@@ -34,6 +34,17 @@ _BUILD_LINEAGE: dict[str, list[str]] = {
     "seller_metrics": ["order_items", "dwd_reviews"],
     "category_metrics": ["order_items", "products"],
     "payment_summary": ["dwd_payments"],
+    # DIM（维度层）：从 DWD 维度原料抽取；dim_date 从 dwd_orders 拆日期轴；dim_category 从英译表
+    "dim_date": ["dwd_orders"],
+    "dim_customer": ["dwd_customers"],
+    "dim_seller": ["dwd_sellers"],
+    "dim_product": ["dwd_products"],
+    "dim_geolocation": ["dwd_geolocation"],
+    "dim_category": ["product_category_translation"],
+    # ADS（应用层）：宽表 JOIN 事实+DIM；看板/CUBE 依赖 DWS 汇总 + DIM 日期
+    "ads_order_wide": ["dwd_order_items", "dwd_orders", "dim_product", "dim_seller", "dim_customer"],
+    "ads_gmv_daily_board": ["daily_metrics", "dim_date"],
+    "ads_seller_daily_cube": ["dwd_order_items", "dwd_orders"],
 }
 
 # 合并（upstream/downstream/all_edges 用，向后兼容）
