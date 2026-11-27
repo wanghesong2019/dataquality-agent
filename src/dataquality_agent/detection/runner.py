@@ -167,7 +167,10 @@ def run_detection(adapter, detectors=None, *,
     for name, det in dets.items():
         t0 = time.time()
         try:
-            report.anomalies += det.detect(adapter, ctx)
+            found = det.detect(adapter, ctx)
+            for a in found:
+                a.layer = name.split("_")[0]  # 检测器名前缀即层：l0_rules→l0 / l1_*→l1 / l2_*→l2
+            report.anomalies += found
         except Exception:
             report.stats[name] = -1.0  # 隔离：单检测器失败不拖垮整次巡检
         else:

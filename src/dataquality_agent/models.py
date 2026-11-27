@@ -25,6 +25,7 @@ class Anomaly(BaseModel):
     type: str  # duplicate / orphan / value_range / null_rate / ...
     table: str
     column: str | None = None
+    layer: str = ""  # 检测层 l0/l1/l2（run_detection 按检测器名前缀打标；空=未标注）
     severity: str = "medium"  # low / medium / high
     evidence: Evidence = Field(default_factory=Evidence)  # 结构化证据（一等公民，不再是自由文本）
     metric_value: float | str | None = None

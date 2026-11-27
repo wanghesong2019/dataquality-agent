@@ -60,3 +60,23 @@ def test_run_detection_non_olist_warehouse_graceful(tmp_path):
     adapter = DuckDBAdapter(tmp_path / "empty.duckdb")
     report = run_detection(adapter)
     assert report.anomalies == []
+
+
+def test_anomalies_tagged_with_layer():
+    from dataquality_agent.models import Anomaly, Evidence
+
+    class _OneAnomaly:
+        name = "l1_volume"
+
+        def detect(self, adapter, ctx):
+            return [Anomaly(type="volume", table="daily_metrics", evidence=Evidence(actual="x"))]
+
+    class _Adapter:
+        def list_tables(self):
+            return []
+
+        def execute(self, q):
+            return []
+
+    report = run_detection(_Adapter(), detectors={"l1_volume": _OneAnomaly()})
+    assert [a.layer for a in report.anomalies] == ["l1"]
