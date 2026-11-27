@@ -212,3 +212,17 @@ def test_langfuse_backend_noop_when_unconfigured():
     b = LangfuseBackend()  # 无 key → no-op
     s = Span(name="x", start=0.0, tokens=1)
     b.record(s)  # 不应抛异常
+
+
+def test_span_to_dict_no_cycle():
+    from dataquality_agent.observability.tracing import span_to_dict
+    t = Tracer()
+    with t.span("node"):
+        with t.span("llm"):
+            pass
+    d = span_to_dict(t.roots[0])
+    assert d["name"] == "node"
+    assert d["children"][0]["name"] == "llm"
+    assert "parent" not in d
+    import json
+    json.dumps(d)  # 能序列化即无环

@@ -123,6 +123,21 @@ class Tracer:
         return sum(s.duration for s in self.spans)
 
 
+def span_to_dict(span: Span) -> dict:
+    """把 Span 树转成无环 JSON dict（供 /patrol/{run_id} 返回 trace 给前端）。
+
+    只序列化 name/duration/tokens/cost/children，不序列化 parent（去环）也不序列化
+    input/output（避免 LLM prompt/completion 泄漏到前端、撑大响应）。
+    """
+    return {
+        "name": span.name,
+        "duration": round(span.duration, 4),
+        "tokens": span.tokens,
+        "cost": round(span.cost, 6),
+        "children": [span_to_dict(c) for c in span.children],
+    }
+
+
 class LangfuseBackend:
     """Langfuse 上报后端：惰性导入，未配置 key 则 no-op（不阻塞主流程）。"""
 
