@@ -12,7 +12,10 @@ def make_report_node(model):
     def report(state):
         n_anomalies = len(state.get("anomalies", []))
         n_remediations = len(state.get("remediations", []))
-        summary = model(build_report_prompt(n_anomalies, n_remediations))
+        try:
+            summary = model(build_report_prompt(n_anomalies, n_remediations))
+        except Exception:
+            summary = f"{n_anomalies} anomalies, {n_remediations} remediation plans"
         return {"report": Report(
             summary=summary, anomaly_count=n_anomalies, remediation_count=n_remediations,
         )}

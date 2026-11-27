@@ -8,6 +8,10 @@ from dataquality_agent.config import Settings
 from dataquality_agent.data.sample import write_sample_data
 
 
+# `run` 命令轮询巡检结果的超时（秒）；无 key/网络时 LLM 失败会让图卡在 running，须给可读错误而非无限等
+_RUN_POLL_TIMEOUT = 600.0
+
+
 def _data_dir(args) -> Path:
     return Path(args.dir) / "data"
 
@@ -61,11 +65,15 @@ def _cmd_run(args) -> int:
     runtime = build_runtime(settings)
     print("Running patrol (detect -> diagnose -> remediate -> approve)...", flush=True)
     result = runtime.trigger()
-    # 异步触发：轮询到图跑完（completed）或停在高危审批（awaiting_approval）
+    # 异步触发：轮询到图跑完（completed）或停在高危审批（awaiting_approval）；超时给可读错误
+    deadline = time.time() + _RUN_POLL_TIMEOUT
     while True:
         got = runtime.get(result["run_id"])
         if got["status"] != "running":
             break
+        if time.time() > deadline:
+            print("巡检超时：LLM 调用可能失败（检查 DEEPSEEK_API_KEY + 网络）。", file=sys.stderr)
+            return 1
         time.sleep(0.2)
     state = got["state"]
     print(format_run_report(state))

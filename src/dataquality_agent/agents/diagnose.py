@@ -293,6 +293,14 @@ def make_thin_diagnose_node(model, adapter, lineage, retriever):
     @trace_step(tracer, "node:diagnose")
     def diagnose(state):
         anomalies = state.get("anomalies", [])
-        diagnoses = [_thin_diagnose_one(a, model, adapter, lineage, retriever) for a in anomalies]
+        diagnoses = []
+        for a in anomalies:
+            try:
+                diagnoses.append(_thin_diagnose_one(a, model, adapter, lineage, retriever))
+            except Exception as exc:
+                # 单条 LLM 失败不拖垮整次归因：降级「未知」并记录原因
+                diagnoses.append(Diagnosis(root_cause_category="unknown", confidence=0.0,
+                                           evidence=[a.evidence],
+                                           evidence_chain=[f"diagnose failed: {exc}"]))
         return {"diagnoses": diagnoses}
     return diagnose

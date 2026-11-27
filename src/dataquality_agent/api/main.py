@@ -44,7 +44,8 @@ def create_app(runtime: PatrolRuntime, static_dir: str | None = None, demo=None,
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        import os
+        return {"status": "ok", "llm_configured": bool(os.environ.get("DEEPSEEK_API_KEY"))}
 
     if warehouse is not None:
         @app.get("/warehouse")

@@ -103,3 +103,24 @@ def test_serve_no_key_hint(monkeypatch, capsys, tmp_path):
     assert rc == 0
     assert "DEEPSEEK_API_KEY" in out.err  # 无 key 提示（stderr）
     assert captured["port"] == 9000
+
+
+def test_run_times_out_when_stuck(monkeypatch, capsys, tmp_path):
+    import dataquality_agent.api.wiring as wiring
+    from dataquality_agent import cli
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "olist_orders_dataset.csv").write_text("")
+
+    class StuckRuntime:
+        def trigger(self):
+            return {"run_id": "x", "status": "running"}
+
+        def get(self, run_id):
+            return {"run_id": run_id, "status": "running", "state": {}}
+
+    monkeypatch.setattr(wiring, "build_runtime", lambda settings: StuckRuntime())
+    monkeypatch.setattr(cli, "_RUN_POLL_TIMEOUT", 0.05)  # 缩短超时便于测试
+    rc = cli._cmd_run(type("Args", (), {"dir": str(tmp_path)})())
+    assert rc == 1
+    assert "超时" in capsys.readouterr().err

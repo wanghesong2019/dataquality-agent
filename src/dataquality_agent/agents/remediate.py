@@ -173,9 +173,14 @@ def make_remediate_node(model, adapter, max_rounds: int = 3):
 
     @trace_step(tracer, "node:remediate")
     def remediate(state):
-        remediations = [
-            _remediate_one(a, d, model, whitelist, max_rounds)
-            for a, d in zip(state.get("anomalies", []), state.get("diagnoses", []))
-        ]
+        remediations = []
+        for a, d in zip(state.get("anomalies", []), state.get("diagnoses", [])):
+            try:
+                remediations.append(_remediate_one(a, d, model, whitelist, max_rounds))
+            except Exception as exc:
+                # 单条 LLM 失败不拖垮整次整改：降级 ticket/low 并记录原因
+                remediations.append(Remediation(action_type="ticket",
+                                                sql_or_suggestion=f"remediation failed: {exc}",
+                                                risk_level="low"))
         return {"remediations": remediations}
     return remediate

@@ -69,9 +69,13 @@ class PatrolRuntime:
         return {"configurable": {"thread_id": run_id}}
 
     def trigger(self, run_id: str | None = None) -> dict:
-        """异步触发：后台线程跑图，立即返回 running（避免长巡检阻塞 HTTP/调用方）。"""
+        """异步触发：后台线程跑图，立即返回 running（避免长巡检阻塞 HTTP/调用方）。
+
+        触发时重置 trace/成本台账，让本轮巡检的可观测数据独立（demo 顺序执行，不跨轮累积）。
+        """
         run_id = run_id or uuid.uuid4().hex[:8]
         config = self._config(run_id)
+        self._reset_observability()
         with self._lock:
             self._runs[run_id] = {"status": "running", "state": None, "config": config}
         if self.run_store:
@@ -79,12 +83,30 @@ class PatrolRuntime:
         threading.Thread(target=self._run, args=(run_id, config), daemon=True).start()
         return {"run_id": run_id, "status": "running"}
 
+    def _reset_observability(self) -> None:
+        """清空上一轮的 trace span 与成本台账（可观测数据按 run 隔离）。"""
+        if self.tracer is not None:
+            self.tracer.spans.clear()
+        if self.cost_ledger is not None:
+            self.cost_ledger.total_tokens = 0
+            self.cost_ledger.total_cost = 0.0
+            self.cost_ledger.llm_calls = 0
+
     def _run(self, run_id: str, config: dict) -> None:
         """后台线程体：跑图 → 判定状态 → 落内存 + run_store。
 
         高危时图在审批节点 interrupt，invoke 返回（report 未产出 → awaiting_approval）。
+        图抛异常（如 LLM 无 key/网络）→ 状态落 failed + error，不让 run 永远卡在 running。
         """
-        state = self.graph.invoke({}, config)
+        try:
+            state = self.graph.invoke({}, config)
+        except Exception as exc:
+            with self._lock:
+                self._runs[run_id] = {"status": "failed", "state": {}, "config": config,
+                                      "error": str(exc)}
+            if self.run_store:
+                self.run_store.save(run_id, "failed")
+            return
         status = "awaiting_approval" if state.get("report") is None else "completed"
         with self._lock:
             self._runs[run_id] = {"status": status, "state": state, "config": config}
@@ -123,6 +145,10 @@ class PatrolRuntime:
         if run["status"] == "running":
             # 图还在后台跑，state 尚未产出
             return {"run_id": run_id, "status": "running", "state": {},
+                    "trace": self._trace_payload(), "cost": self._cost_payload()}
+        if run["status"] == "failed":
+            return {"run_id": run_id, "status": "failed", "state": {},
+                    "error": run.get("error", ""),
                     "trace": self._trace_payload(), "cost": self._cost_payload()}
         return {"run_id": run_id, "status": run["status"], "state": _serialize(run["state"]),
                 "trace": self._trace_payload(), "cost": self._cost_payload()}

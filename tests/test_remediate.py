@@ -76,3 +76,20 @@ def test_rule_check_risk_mismatch():
     c = Remediation(action_type="fix_sql", sql_or_suggestion="DELETE FROM orders WHERE order_id = 1", risk_level="low")
     failures = _rule_check(c, {"orders"})
     assert any("high" in f for f in failures)
+
+
+def test_remediate_degrades_on_llm_error():
+    """LLM 调用抛异常 → 单条降级 ticket/low，不拖垮整个节点。"""
+
+    class BadModel:
+        tracer = None
+
+        def chat(self, messages, tools=None, tool_choice=None, response_format=None):
+            raise RuntimeError("DEEPSEEK_API_KEY not set")
+
+    node = make_remediate_node(BadModel(), FakeAdapter())
+    result = node(_state(Anomaly(type="duplicate", table="orders"),
+                         Diagnosis(root_cause_category="脏数据注入", confidence=0.9)))
+    r = result["remediations"][0]
+    assert r.action_type == "ticket"
+    assert r.risk_level == "low"

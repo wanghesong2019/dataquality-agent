@@ -252,6 +252,15 @@
     showBeat(state.beat);
   }
 
+  async function loadHealth() {
+    try {
+      const h = await api('/health');
+      if (h.llm_configured === false) {
+        $('stage').innerHTML = '<div class="error-box">未配置 DEEPSEEK_API_KEY：检测层（L0/L1）可离线运行，但归因/整改/报告需 key。请在后端 .env 配置后重启。</div>';
+      }
+    } catch (e) { /* ignore */ }
+  }
+
   async function reset() {
     setBusy(true);
     setStatus('重置中…', 'running');
@@ -313,6 +322,11 @@
       }
       state.patrol = d;
       updateCost(d.cost);
+      if (d.status === 'failed') {
+        setStatus('失败', 'error');
+        $('stage').innerHTML = '<div class="error-box">巡检失败：' + esc(d.error || '未知错误') + '。检查 DEEPSEEK_API_KEY + 网络。</div>';
+        return;
+      }
       if (d.status === 'awaiting_approval') {
         setStatus('待审批', 'awaiting');
         showBeat(4);
@@ -356,5 +370,6 @@
     $('btn-trigger').addEventListener('click', triggerPatrol);
     showBeat(0);
     loadWarehouse();
+    loadHealth();
   });
 })();

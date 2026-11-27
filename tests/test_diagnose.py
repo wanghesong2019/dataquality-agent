@@ -98,3 +98,21 @@ def test_diagnose_backfills_matched_cases_from_cases_tool():
     result = node({"anomalies": [Anomaly(type="duplicate", table="orders")]})
     d = result["diagnoses"][0]
     assert d.matched_cases == ["dup_orders"]  # 真实命中，不是模型自述的假 ID
+
+
+def test_thin_diagnose_degrades_on_llm_error():
+    """LLM 调用抛异常（无 key/网络）→ 单条降级「未知」，不拖垮整个节点。"""
+    from dataquality_agent.agents.diagnose import make_thin_diagnose_node
+    from dataquality_agent.models import Evidence
+
+    class BadModel:
+        tracer = None
+
+        def chat(self, messages, tools=None, tool_choice=None, response_format=None):
+            raise RuntimeError("DEEPSEEK_API_KEY not set")
+
+    node = make_thin_diagnose_node(BadModel(), adapter=None, lineage=None, retriever=None)
+    result = node({"anomalies": [Anomaly(type="duplicate", table="orders", column="order_id",
+                                         evidence=Evidence(query="SELECT 1", actual="x"))]})
+    assert len(result["diagnoses"]) == 1
+    assert result["diagnoses"][0].root_cause_category == "unknown"

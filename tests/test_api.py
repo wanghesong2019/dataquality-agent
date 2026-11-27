@@ -232,3 +232,37 @@ def test_warehouse_overview_layering():
     assert ov["layers"]["dws"] == ["daily_metrics"]
     assert ov["layers"]["ads"] == ["ads_order_wide"]
     assert ("orders", "dwd_orders") in ov["edges"]
+
+
+def test_trigger_failure_sets_failed_status():
+    """图中途抛异常（如 LLM 无 key）→ 状态应落为 failed + 带 error，而不是永远 running。"""
+
+    def crash(state):
+        raise RuntimeError("boom")
+
+    graph = build_graph(crash, crash, crash, make_approve_node(), crash, checkpointer=MemorySaver())
+    rt = PatrolRuntime(graph)
+    rid = rt.trigger()["run_id"]
+    _wait_runtime_status(rt, rid, "failed")
+    got = rt.get(rid)
+    assert got["status"] == "failed"
+    assert "error" in got and "boom" in got["error"]
+
+
+def test_trace_reset_per_trigger():
+    from dataquality_agent.models import CostLedger
+    from dataquality_agent.observability.tracing import Tracer
+    t = Tracer()
+    t.start_span("stale")  # 上一轮残留 span
+    rt = PatrolRuntime(_mock_graph(high_risk=False), tracer=t, cost_ledger=CostLedger())
+    rid = rt.trigger()["run_id"]
+    _wait_runtime_status(rt, rid, "completed")
+    assert rt.get(rid)["trace"] == []  # 新一轮 trigger 后 trace 不再累积上一轮
+
+
+def test_health_llm_configured(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    client = TestClient(create_app(PatrolRuntime(_mock_graph())))
+    assert client.get("/health").json()["llm_configured"] is False
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+    assert client.get("/health").json()["llm_configured"] is True

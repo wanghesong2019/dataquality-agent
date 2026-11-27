@@ -44,21 +44,27 @@ class LLMAdapter:
              response_format=None, max_retries: int = 2) -> dict:
         """带重试 + 成本 + trace 的 chat 调用，返回 assistant message dict。"""
         span = self.tracer.start_span("llm", input=str(messages)) if self.tracer else None
-        for attempt in range(max_retries + 1):
-            try:
-                resp = self.client.chat(messages, tools=tools, tool_choice=tool_choice,
-                                        response_format=response_format)
-            except Exception:
-                if attempt == max_retries:
-                    raise
-                continue  # 重试
-            self.cost_ledger.llm_calls += 1
-            tokens = _count_tokens(messages, resp)
-            self.cost_ledger.total_tokens += tokens
+        try:
+            for attempt in range(max_retries + 1):
+                try:
+                    resp = self.client.chat(messages, tools=tools, tool_choice=tool_choice,
+                                            response_format=response_format)
+                except Exception:
+                    if attempt == max_retries:
+                        raise
+                    continue  # 重试
+                self.cost_ledger.llm_calls += 1
+                tokens = _count_tokens(messages, resp)
+                self.cost_ledger.total_tokens += tokens
+                if span is not None:
+                    self.tracer.end_span(span, output=str(resp), tokens=tokens)
+                return resp
+            raise RuntimeError("unreachable")
+        except Exception:
+            # 失败也结束 span（否则 end=0 → duration 为负，污染 trace 瀑布）
             if span is not None:
-                self.tracer.end_span(span, output=str(resp), tokens=tokens)
-            return resp
-        raise RuntimeError("unreachable")
+                self.tracer.end_span(span, output="", tokens=0)
+            raise
 
 
 class DeepSeekClient:
