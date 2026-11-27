@@ -1,0 +1,360 @@
+/* DQAgent 现场可交互 dashboard —— 单列大屏流：数仓→检测→归因→整改→审批→可观测。 */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function esc(s) {
+    if (s === null || s === undefined) return '';
+    return String(s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  async function api(path, opts = {}) {
+    const r = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    if (!r.ok) {
+      let text = '';
+      try { text = await r.text(); } catch (e) { /* ignore */ }
+      throw new Error(text || ('HTTP ' + r.status));
+    }
+    return r.json();
+  }
+
+  const state = { runId: null, patrol: null, beat: 0, busy: false, warehouse: null };
+
+  function setStatus(text, cls) {
+    $('status').className = 'status' + (cls ? ' ' + cls : '');
+    $('status-text').textContent = text;
+  }
+
+  function setBusy(b) {
+    state.busy = b;
+    ['btn-reset', 'btn-inject', 'btn-trigger'].forEach((id) => { $(id).disabled = b; });
+  }
+
+  function updateCost(cost) {
+    if (!cost) return;
+    $('cost-tokens').textContent = (cost.total_tokens ?? '—').toLocaleString();
+    $('cost-cost').textContent = cost.total_cost != null ? '$' + Number(cost.total_cost).toFixed(4) : '—';
+    $('cost-calls').textContent = (cost.llm_calls ?? '—').toLocaleString();
+  }
+
+  // ---------- 拍导航 ----------
+  function showBeat(n) {
+    state.beat = n;
+    document.querySelectorAll('.beat').forEach((b, i) => b.classList.toggle('active', i === n));
+    $('stage').innerHTML = renderBeat(n);
+  }
+
+  function renderBeat(n) {
+    if (n === 0) return renderWarehouse();
+    if (n === 1) return renderDetection();
+    if (n === 2) return renderDiagnosis();
+    if (n === 3) return renderRemediation();
+    if (n === 4) return renderApproval();
+    if (n === 5) return renderObservability();
+    return '';
+  }
+
+  // ---------- ① 数仓全景 ----------
+  function renderWarehouse() {
+    const w = state.warehouse;
+    if (!w) {
+      return '<div class="empty">数仓概览加载中…</div>';
+    }
+    const layerOrder = [
+      ['ods', 'ODS 贴源层'], ['dwd', 'DWD 明细层'], ['dim', 'DIM 维度层'],
+      ['dws', 'DWS 汇总层'], ['ads', 'ADS 应用层'],
+    ];
+    let rows = '';
+    for (const [key, label] of layerOrder) {
+      const tables = (w.layers && w.layers[key]) || [];
+      const chips = tables.map((t) => {
+        const info = (w.tables || []).find((x) => x.name === t);
+        const cnt = info ? `<span class="rows">${Number(info.rows).toLocaleString()}</span>` : '';
+        return `<span class="table-chip">${esc(t)}${cnt}</span>`;
+      }).join('');
+      rows += `<div class="layer-row"><div class="layer-name">${label}<br><span style="font-weight:400;font-size:.72rem">${tables.length} 表</span></div>` +
+        `<div class="layer-tables">${chips || '<span style="color:var(--muted)">—</span>'}</div></div>`;
+    }
+    const edges = (w.edges || []).map(([p, c]) => `${esc(p)} <span class="arrow">→</span> ${esc(c)}`).join('<br>');
+    return `<h2 class="section-title">数仓全景</h2>
+      <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS，行数实时；点「重置」「注入」可看到变化。</p>
+      <div class="panel"><div class="panel-body" style="padding:0">${rows}</div></div>
+      <div class="panel"><div class="panel-head">血缘 · ${(w.edges || []).length} 条边</div>
+        <div class="panel-body edge-list">${edges || '<span style="color:var(--muted)">—</span>'}</div></div>`;
+  }
+
+  // ---------- ② 检测 ----------
+  function renderDetection() {
+    const anomalies = patrolState('anomalies');
+    if (anomalies === null) {
+      return '<div class="empty">尚未巡检。点「触发巡检」开始。</div>';
+    }
+    if (anomalies.length === 0) {
+      return '<h2 class="section-title">检测</h2><div class="empty">无异常 —— 数仓干净（注入故障前）。</div>';
+    }
+    const count = (l) => anomalies.filter((a) => a.layer === l).length;
+    const funnel = `<div class="funnel">
+      <div class="funnel-stage"><div class="fs-label">L0 规则</div><div class="fs-count">${count('l0')}</div></div>
+      <div class="funnel-stage"><div class="fs-label">L1 统计</div><div class="fs-count">${count('l1')}</div></div>
+      <div class="funnel-stage"><div class="fs-label">L2 语义</div><div class="fs-count">${count('l2')}</div></div>
+    </div>`;
+    const cards = anomalies.map(anomalyCard).join('');
+    return `<h2 class="section-title">检测</h2>
+      <p class="section-sub">${anomalies.length} 条异常，点开看结构化证据（SQL + 命中行 + 期望 vs 实际）。</p>${funnel}${cards}`;
+  }
+
+  function anomalyCard(a) {
+    const sev = a.severity || 'medium';
+    const ev = a.evidence || {};
+    const rowKeys = ev.rows && ev.rows.length ? Object.keys(ev.rows[0]) : [];
+    const rowsHtml = ev.rows && ev.rows.length
+      ? `<table class="rows-table"><tr>${rowKeys.map((k) => `<th>${esc(k)}</th>`).join('')}</tr>` +
+        ev.rows.map((r) => `<tr>${rowKeys.map((k) => `<td>${esc(r[k])}</td>`).join('')}</tr>`).join('') + '</table>'
+      : '';
+    const lineage = ev.lineage && ev.lineage.length ? esc(ev.lineage.join(' → ')) : '';
+    const blast = ev.blast_radius && ev.blast_radius.length ? esc(ev.blast_radius.join(' → ')) : '';
+    return `<div class="anomaly-card" onclick="this.classList.toggle('open')">
+      <div class="anomaly-head">
+        <span class="sev-dot ${sev}"></span>
+        <span class="type">${esc(a.type)}</span>
+        <span class="target">${esc(a.table)}${a.column ? '.' + esc(a.column) : ''}</span>
+        <span class="badge ${sev}">${sev}</span>
+        <span class="chev">▾</span>
+      </div>
+      <div class="evidence">
+        ${ev.query ? `<div class="ev-label">SQL</div><div class="sql-block">${esc(ev.query)}</div>` : ''}
+        ${ev.actual ? `<div class="ev-label">实际</div><div class="actual">${esc(ev.actual)}</div>` : ''}
+        ${ev.expected ? `<div class="ev-label">期望</div><div class="expected">${esc(ev.expected)}</div>` : ''}
+        ${rowsHtml ? `<div class="ev-label">命中行</div>${rowsHtml}` : ''}
+        ${lineage ? `<div class="ev-label">上游血缘</div><div class="mono">${lineage}</div>` : ''}
+        ${blast ? `<div class="ev-label">影响面</div><div class="mono">${blast}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  // ---------- ③ 归因 ----------
+  function renderDiagnosis() {
+    const diags = patrolState('diagnoses') || [];
+    if (!diags.length) {
+      return '<h2 class="section-title">归因</h2><div class="empty">尚无归因结果。</div>';
+    }
+    const cards = diags.map((d) => {
+      const chain = (d.evidence_chain || []).length;
+      const cases = (d.matched_cases || []).length;
+      return `<div class="diag-card"><div class="diag-head">
+        <span class="diag-cat">${esc(d.root_cause_category)}</span>
+        <span class="diag-conf">${(Number(d.confidence) * 100).toFixed(0)}%</span>
+        <span class="diag-meta">证据链 ${chain} 条 · 命中案例 ${cases} 个</span>
+      </div></div>`;
+    }).join('');
+    return `<h2 class="section-title">归因</h2>
+      <p class="section-sub">薄 Agent：确定性取证 + 单次 LLM 判定根因。</p>${cards}`;
+  }
+
+  // ---------- ④ 整改 ----------
+  function renderRemediation() {
+    const rems = patrolState('remediations') || [];
+    if (!rems.length) {
+      return '<h2 class="section-title">整改</h2><div class="empty">尚无整改方案。</div>';
+    }
+    const cards = rems.map((r) => `<div class="remed-card">
+      <div class="remed-head">
+        <span class="action">${esc(r.action_type)}</span>
+        <span class="badge ${r.risk_level}">${r.risk_level}</span>
+      </div>
+      ${r.sql_or_suggestion ? `<div class="remed-sql">${esc(r.sql_or_suggestion)}</div>` : ''}
+    </div>`).join('');
+    return `<h2 class="section-title">整改</h2>
+      <p class="section-sub">分级方案：fix_sql 直接修 / ticket 人工判断，风险红黄绿。</p>${cards}`;
+  }
+
+  // ---------- ⑤ 审批 ----------
+  function renderApproval() {
+    const rems = patrolState('remediations') || [];
+    const highRisk = rems.filter((r) => r.risk_level === 'high');
+    const status = state.patrol ? state.patrol.status : '';
+    if (status === 'awaiting_approval' && highRisk.length) {
+      const cards = highRisk.map((r) => `<div class="approval-card">
+        <div class="mono" style="font-weight:600">${esc(r.action_type)}</div>
+        <div style="margin-top:.3rem;font-family:var(--mono);font-size:.78rem;white-space:pre-wrap">${esc(r.sql_or_suggestion || '')}</div>
+      </div>`).join('');
+      return `<h2 class="section-title">审批</h2>
+        <p class="section-sub">${highRisk.length} 条高危整改只提案不执行，等你拍板。</p>${cards}
+        <div class="approval-actions">
+          <button class="btn approve" onclick="window.dqApprove('approved')">批准全部</button>
+          <button class="btn reject" onclick="window.dqApprove('rejected')">拒绝全部</button>
+        </div>`;
+    }
+    return '<h2 class="section-title">审批</h2><div class="empty">无待审批项（低危/无高危自动完成，或已审批）。</div>';
+  }
+
+  // ---------- ⑥ 可观测 ----------
+  function renderObservability() {
+    if (!state.patrol) {
+      return '<h2 class="section-title">可观测</h2><div class="empty">尚无巡检数据。</div>';
+    }
+    const trace = state.patrol.trace || [];
+    const cost = state.patrol.cost || {};
+    const maxDur = trace.reduce((m, t) => Math.max(m, t.duration || 0), 0);
+    const waterfall = trace.map((t) => wfRow(t, maxDur, 0)).join('');
+    const byName = cost.by_name || {};
+    const costRows = Object.entries(byName).map(([name, v]) =>
+      `<tr><td>${esc(name)}</td><td>${v.count}</td><td>${(Number(v.duration) * 1000).toFixed(0)}ms</td><td>${v.tokens}</td></tr>`
+    ).join('');
+    const report = (state.patrol.state && state.patrol.state.report) || null;
+    return `<h2 class="section-title">可观测</h2>
+      <p class="section-sub">哪一步最慢、花了多少 token。${report && report.summary ? esc(report.summary) : ''}</p>
+      <div class="big-costs">
+        <div class="big-cost"><div class="k">总 token</div><div class="v">${(cost.total_tokens ?? 0).toLocaleString()}</div></div>
+        <div class="big-cost"><div class="k">总成本</div><div class="v">$${Number(cost.total_cost || 0).toFixed(4)}</div></div>
+        <div class="big-cost"><div class="k">LLM 调用</div><div class="v">${(cost.llm_calls ?? 0).toLocaleString()}</div></div>
+      </div>
+      <div class="panel"><div class="panel-head">Trace 瀑布</div>
+        <div class="panel-body waterfall">${waterfall || '<span style="color:var(--muted)">—</span>'}</div></div>
+      <div class="panel"><div class="panel-head">按节点聚合</div>
+        <div class="panel-body"><table class="cost-table">
+          <tr><th>span</th><th>次数</th><th>耗时</th><th>token</th></tr>${costRows}</table></div></div>`;
+  }
+
+  function wfRow(span, maxDur, depth) {
+    const pct = maxDur > 0 ? (span.duration / maxDur) * 100 : 0;
+    const barW = Math.max(2, Math.round(pct * 0.6));
+    const indent = '&nbsp;'.repeat(depth * 4);
+    const children = (span.children || []).map((c) => wfRow(c, maxDur, depth + 1)).join('');
+    return `<div class="wf-row">
+      <div class="wf-name">${indent}<span class="dur-bar" style="width:${barW}px"></span>${esc(span.name)}</div>
+      <div class="wf-dur">${(Number(span.duration) * 1000).toFixed(0)}ms</div>
+      <div class="wf-tokens">${span.tokens}</div>
+      <div class="wf-cost">$${Number(span.cost || 0).toFixed(4)}</div>
+    </div>${children}`;
+  }
+
+  function patrolState(key) {
+    if (!state.patrol || !state.patrol.state) return null;
+    return state.patrol.state[key];
+  }
+
+  // ---------- 交互 ----------
+  async function loadWarehouse() {
+    try {
+      state.warehouse = await api('/warehouse');
+    } catch (e) {
+      state.warehouse = null;
+    }
+    showBeat(state.beat);
+  }
+
+  async function reset() {
+    setBusy(true);
+    setStatus('重置中…', 'running');
+    try {
+      await api('/demo/reset', { method: 'POST' });
+      state.patrol = null;
+      await loadWarehouse();
+      setStatus('已重置（干净）', 'completed');
+    } catch (e) {
+      setStatus('重置失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function inject() {
+    setBusy(true);
+    setStatus('注入中…', 'running');
+    try {
+      const r = await api('/demo/inject', { method: 'POST' });
+      state.patrol = null;
+      await loadWarehouse();
+      setStatus('已注入 ' + (r.injected != null ? r.injected + ' 条故障' : '故障'), 'completed');
+    } catch (e) {
+      setStatus('注入失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function triggerPatrol() {
+    setBusy(true);
+    setStatus('触发中…', 'running');
+    try {
+      const r = await api('/patrol', { method: 'POST' });
+      state.runId = r.run_id;
+      await pollPatrol(r.run_id);
+    } catch (e) {
+      setStatus('触发失败', 'error');
+      $('stage').innerHTML = `<div class="error-box">触发巡检失败：${esc(e.message)}。检查后端日志 / 是否配置 DEEPSEEK_API_KEY。</div>`;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pollPatrol(runId) {
+    const deadline = Date.now() + 300000; // 5 分钟超时
+    let runningShown = false;
+    while (Date.now() < deadline) {
+      const d = await api('/patrol/' + runId);
+      if (d.status === 'running') {
+        setStatus('巡检中…', 'running');
+        if (!runningShown) {
+          $('stage').innerHTML = '<div class="empty">巡检进行中…（检测 → 归因 → 整改 → 审批）</div>';
+          runningShown = true;
+        }
+        await sleep(800);
+        continue;
+      }
+      state.patrol = d;
+      updateCost(d.cost);
+      if (d.status === 'awaiting_approval') {
+        setStatus('待审批', 'awaiting');
+        showBeat(4);
+      } else {
+        setStatus('完成', 'completed');
+        showBeat(5);
+      }
+      return;
+    }
+    setStatus('巡检超时', 'error');
+    $('stage').innerHTML = '<div class="error-box">巡检超时：LLM 调用可能失败（检查是否配置 DEEPSEEK_API_KEY + 网络）。</div>';
+  }
+
+  async function approveAll(decision) {
+    const rems = patrolState('remediations') || [];
+    const highRisk = rems.filter((r) => r.risk_level === 'high');
+    const decisionObj = {};
+    highRisk.forEach((_, i) => { decisionObj[i] = decision; });
+    setStatus('审批中…', 'running');
+    try {
+      await api('/patrol/' + state.runId + '/approve', { method: 'POST', body: { decision: decisionObj } });
+      const d = await api('/patrol/' + state.runId);
+      state.patrol = d;
+      updateCost(d.cost);
+      setStatus('完成', 'completed');
+      showBeat(5);
+    } catch (e) {
+      setStatus('审批失败', 'error');
+    }
+  }
+
+  // 暴露给 inline onclick
+  window.dqApprove = approveAll;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.beat').forEach((b) => {
+      b.addEventListener('click', () => showBeat(Number(b.dataset.beat)));
+    });
+    $('btn-reset').addEventListener('click', reset);
+    $('btn-inject').addEventListener('click', inject);
+    $('btn-trigger').addEventListener('click', triggerPatrol);
+    showBeat(0);
+    loadWarehouse();
+  });
+})();
