@@ -41,7 +41,7 @@
   function updateCost(cost) {
     if (!cost) return;
     $('cost-tokens').textContent = (cost.total_tokens ?? '—').toLocaleString();
-    $('cost-cost').textContent = cost.total_cost != null ? '$' + Number(cost.total_cost).toFixed(4) : '—';
+    $('cost-cost').textContent = cost.total_cost != null ? '¥' + Number(cost.total_cost).toFixed(4) : '—';
     $('cost-calls').textContent = (cost.llm_calls ?? '—').toLocaleString();
   }
 
@@ -292,44 +292,69 @@
   }
 
   // ---------- ⑥ 可观测 ----------
+  const STEP_NAMES = {
+    'node:inspect': '检测', 'node:diagnose': '归因', 'node:remediate': '整改',
+    'node:approve': '审批', 'node:report': '报告',
+  };
+  const STEP_NOTES = {
+    'node:inspect': '确定性规则 + 统计，不调 LLM',
+    'node:diagnose': '确定性取证 + 1 次 LLM 判定根因',
+    'node:remediate': 'LLM 生成修复方案（能确定性修的给 SQL）',
+    'node:approve': '人工拍板，不花钱',
+    'node:report': 'LLM 汇总巡检结论',
+  };
+
+  // 归集 span 子树：把根节点下 llm 子 span 的 token/成本/调用次数加起来（trace 树，非 by_name 平铺）
+  function subtreeSum(span, pick) {
+    let v = pick(span);
+    for (const c of span.children || []) v += subtreeSum(c, pick);
+    return v;
+  }
+
   function renderObservability() {
     if (!state.patrol) {
       return '<h2 class="section-title">可观测</h2><div class="empty">尚无巡检数据。</div>';
     }
     const trace = state.patrol.trace || [];
     const cost = state.patrol.cost || {};
-    const maxDur = trace.reduce((m, t) => Math.max(m, t.duration || 0), 0);
-    const waterfall = trace.map((t) => wfRow(t, maxDur, 0)).join('');
-    const byName = cost.by_name || {};
-    const costRows = Object.entries(byName).map(([name, v]) =>
-      `<tr><td>${esc(name)}</td><td>${v.count}</td><td>${(Number(v.duration) * 1000).toFixed(0)}ms</td><td>${v.tokens}</td></tr>`
-    ).join('');
-    const report = (state.patrol.state && state.patrol.state.report) || null;
-    return `<h2 class="section-title">可观测</h2>
-      <p class="section-sub">哪一步最慢、花了多少 token。${report && report.summary ? esc(report.summary) : ''}</p>
-      <div class="big-costs">
-        <div class="big-cost"><div class="k">总 token</div><div class="v">${(cost.total_tokens ?? 0).toLocaleString()}</div></div>
-        <div class="big-cost"><div class="k">总成本</div><div class="v">$${Number(cost.total_cost || 0).toFixed(4)}</div></div>
-        <div class="big-cost"><div class="k">LLM 调用</div><div class="v">${(cost.llm_calls ?? 0).toLocaleString()}</div></div>
-      </div>
-      <div class="panel"><div class="panel-head">Trace 瀑布</div>
-        <div class="panel-body waterfall">${waterfall || '<span style="color:var(--muted)">—</span>'}</div></div>
-      <div class="panel"><div class="panel-head">按节点聚合</div>
-        <div class="panel-body"><table class="cost-table">
-          <tr><th>span</th><th>次数</th><th>耗时</th><th>token</th></tr>${costRows}</table></div></div>`;
-  }
+    const totalTokens = cost.total_tokens || 0;
+    const totalCost = cost.total_cost || 0;
+    const llmCalls = cost.llm_calls || 0;
 
-  function wfRow(span, maxDur, depth) {
-    const pct = maxDur > 0 ? (span.duration / maxDur) * 100 : 0;
-    const barW = Math.max(2, Math.round(pct * 0.6));
-    const indent = '&nbsp;'.repeat(depth * 4);
-    const children = (span.children || []).map((c) => wfRow(c, maxDur, depth + 1)).join('');
-    return `<div class="wf-row">
-      <div class="wf-name">${indent}<span class="dur-bar" style="width:${barW}px"></span>${esc(span.name)}</div>
-      <div class="wf-dur">${(Number(span.duration) * 1000).toFixed(0)}ms</div>
-      <div class="wf-tokens">${span.tokens}</div>
-      <div class="wf-cost">$${Number(span.cost || 0).toFixed(4)}</div>
-    </div>${children}`;
+    const steps = trace.map((root) => ({
+      label: STEP_NAMES[root.name] || root.name.replace(/^node:/, ''),
+      note: STEP_NOTES[root.name] || '',
+      duration: root.duration || 0,
+      tokens: subtreeSum(root, (s) => s.tokens || 0),
+      cost: subtreeSum(root, (s) => s.cost || 0),
+    }));
+    const totalDur = steps.reduce((s, x) => s + x.duration, 0);
+    const maxTokens = steps.reduce((m, x) => Math.max(m, x.tokens), 1);
+
+    const stepRows = steps.map((s) => `
+      <tr>
+        <td class="obs-step">${esc(s.label)}</td>
+        <td class="mono">${(s.duration * 1000).toFixed(0)} ms</td>
+        <td><div class="obs-token"><span class="mono">${s.tokens.toLocaleString()}</span>
+          <div class="obs-bar"><div class="obs-bar-fill" style="width:${Math.round(s.tokens / maxTokens * 100)}%"></div></div></div></td>
+        <td class="mono">¥${Number(s.cost).toFixed(4)}</td>
+        <td class="obs-note">${esc(s.note)}</td>
+      </tr>`).join('');
+
+    return `<h2 class="section-title">可观测</h2>
+      ${narrative(`本次巡检 <span class="narrative-num">${llmCalls}</span> 次 LLM 调用 · <span class="narrative-num">${totalTokens.toLocaleString()}</span> token · <span class="narrative-num">¥${Number(totalCost).toFixed(4)}</span>`,
+        '钱只花在归因/整改/报告的 LLM 调用；检测是确定性规则、审批是人工，都不花 token。')}
+      <div class="big-costs">
+        <div class="big-cost"><div class="k">总耗时</div><div class="v">${(totalDur * 1000).toFixed(0)} ms</div></div>
+        <div class="big-cost"><div class="k">LLM 调用</div><div class="v">${llmCalls} 次</div></div>
+        <div class="big-cost"><div class="k">总 token</div><div class="v">${totalTokens.toLocaleString()}</div></div>
+        <div class="big-cost"><div class="k">总成本</div><div class="v">¥${Number(totalCost).toFixed(4)}</div></div>
+      </div>
+      <div class="panel"><div class="panel-head">钱和时间花在哪一步</div>
+        <div class="panel-body"><table class="cost-table obs-table">
+          <tr><th>步骤</th><th>耗时</th><th>token（花在哪）</th><th>成本</th><th>这步做什么</th></tr>
+          ${stepRows || '<tr><td colspan="5" class="obs-note">无观测数据（未开启 tracer）。</td></tr>'}
+        </table></div></div>`;
   }
 
   function patrolState(key) {

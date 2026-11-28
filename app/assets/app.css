@@ -478,29 +478,7 @@ body {
 .btn.approve { background: var(--low); border-color: var(--low); color: #fff; }
 .btn.reject { background: var(--high); border-color: var(--high); color: #fff; }
 
-/* ---------- 可观测：trace 瀑布 + 成本 ---------- */
-.waterfall { font-family: var(--mono); font-size: 0.78rem; }
-
-.wf-row {
-  display: grid;
-  grid-template-columns: 1fr 120px 70px 70px;
-  gap: 0.8rem;
-  padding: 0.28rem 0;
-  border-bottom: 1px solid var(--line);
-  align-items: center;
-}
-.wf-row:last-child { border-bottom: none; }
-
-.wf-name { display: flex; align-items: center; gap: 0.4rem; }
-.wf-name .dur-bar {
-  height: 6px;
-  background: var(--accent);
-  border-radius: 3px;
-  display: inline-block;
-}
-.wf-dur, .wf-tokens, .wf-cost { text-align: right; color: var(--muted); }
-.wf-cost { color: var(--accent); }
-
+/* ---------- 可观测：账单式（钱/时间花在哪一步） ---------- */
 .big-costs {
   display: flex;
   gap: 1rem;
@@ -527,6 +505,21 @@ body {
   text-align: left;
 }
 .cost-table th { background: var(--paper); }
+
+.obs-table td { vertical-align: middle; }
+.obs-step { font-weight: 600; }
+.obs-note { color: var(--muted); font-size: 0.8rem; }
+
+.obs-token { display: flex; align-items: center; gap: 0.5rem; }
+.obs-bar {
+  flex: 1;
+  min-width: 60px;
+  height: 8px;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.obs-bar-fill { height: 100%; background: var(--accent); }
 
 /* ---------- 空态 / 错误 ---------- */
 .empty {
@@ -569,6 +562,4 @@ body {
 @media (max-width: 640px) {
   .funnel { flex-direction: column; }
   .big-costs { flex-direction: column; }
-  .wf-row { grid-template-columns: 1fr 70px 60px; }
-  .wf-tokens { display: none; }
 }
