@@ -50,6 +50,7 @@
     state.beat = n;
     document.querySelectorAll('.beat').forEach((b, i) => b.classList.toggle('active', i === n));
     $('stage').innerHTML = renderBeat(n);
+    if (n === 0) drawDagEdges();  // 血缘图边需等节点渲染后读坐标再画
   }
 
   function renderBeat(n) {
@@ -62,7 +63,7 @@
     return '';
   }
 
-  // ---------- ① 数仓全景 ----------
+  // ---------- ① 数仓全景（layered DAG 血缘图） ----------
   function renderWarehouse() {
     const w = state.warehouse;
     if (!w) {
@@ -72,23 +73,58 @@
       ['ods', 'ODS 贴源层'], ['dwd', 'DWD 明细层'], ['dim', 'DIM 维度层'],
       ['dws', 'DWS 汇总层'], ['ads', 'ADS 应用层'],
     ];
-    let rows = '';
+    const rowsByTable = {};
+    (w.tables || []).forEach((t) => { rowsByTable[t.name] = t.rows; });
+    const anom = anomalyTables();
+
+    let cols = '';
     for (const [key, label] of layerOrder) {
       const tables = (w.layers && w.layers[key]) || [];
-      const chips = tables.map((t) => {
-        const info = (w.tables || []).find((x) => x.name === t);
-        const cnt = info ? `<span class="rows">${Number(info.rows).toLocaleString()}</span>` : '';
-        return `<span class="table-chip">${esc(t)}${cnt}</span>`;
+      const nodes = tables.map((t) => {
+        const rows = rowsByTable[t];
+        const hit = anom.has(t) ? ' dag-node--anomaly' : '';
+        return `<div class="dag-node${hit}" data-table="${esc(t)}">
+          <span class="dag-node-name">${esc(t)}</span>
+          ${rows != null ? `<span class="dag-node-rows">${Number(rows).toLocaleString()}</span>` : ''}
+        </div>`;
       }).join('');
-      rows += `<div class="layer-row"><div class="layer-name">${label}<br><span style="font-weight:400;font-size:.72rem">${tables.length} 表</span></div>` +
-        `<div class="layer-tables">${chips || '<span style="color:var(--muted)">—</span>'}</div></div>`;
+      cols += `<div class="dag-layer ${key}">
+        <div class="dag-layer-head">${label}<span class="dag-layer-count">${tables.length} 表</span></div>
+        <div class="dag-layer-body">${nodes || '<span class="dag-empty">—</span>'}</div>
+      </div>`;
     }
-    const edges = (w.edges || []).map(([p, c]) => `${esc(p)} <span class="arrow">→</span> ${esc(c)}`).join('<br>');
+    const edgeCount = (w.edges || []).length;
     return `<h2 class="section-title">数仓全景</h2>
-      <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS，行数实时；点「重置」「注入」可看到变化。</p>
-      <div class="panel"><div class="panel-body" style="padding:0">${rows}</div></div>
-      <div class="panel"><div class="panel-head">血缘 · ${(w.edges || []).length} 条边</div>
-        <div class="panel-body edge-list">${edges || '<span style="color:var(--muted)">—</span>'}</div></div>`;
+      <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS 有向血缘，同层同色；${edgeCount} 条边，异常表标红点。</p>
+      <div class="dag-wrap"><div class="dag" id="dag"><svg class="dag-svg" id="dag-svg"></svg>${cols}</div></div>`;
+  }
+
+  function anomalyTables() {
+    const anoms = patrolState('anomalies');
+    if (!anoms || !anoms.length) return new Set();
+    return new Set(anoms.map((a) => a.table).filter(Boolean));
+  }
+
+  // 节点渲染完后读 getBoundingClientRect 相对容器坐标，画上游→下游贝塞尔边
+  function drawDagEdges() {
+    const container = $('dag');
+    const svg = $('dag-svg');
+    if (!container || !svg || !state.warehouse) return;
+    const crect = container.getBoundingClientRect();
+    const nodes = {};
+    container.querySelectorAll('.dag-node').forEach((el) => { nodes[el.dataset.table] = el.getBoundingClientRect(); });
+    let paths = '';
+    for (const [p, c] of (state.warehouse.edges || [])) {
+      const a = nodes[p]; const b = nodes[c];
+      if (!a || !b) continue;
+      const x1 = a.right - crect.left;
+      const y1 = a.top - crect.top + a.height / 2;
+      const x2 = b.left - crect.left;
+      const y2 = b.top - crect.top + b.height / 2;
+      const dx = Math.max(24, (x2 - x1) * 0.5);
+      paths += `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" />`;
+    }
+    svg.innerHTML = paths;
   }
 
   // ---------- ② 检测 ----------
