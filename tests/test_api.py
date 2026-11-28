@@ -266,3 +266,21 @@ def test_health_llm_configured(monkeypatch):
     assert client.get("/health").json()["llm_configured"] is False
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
     assert client.get("/health").json()["llm_configured"] is True
+
+
+def test_warehouse_overview_uses_custom_lineage():
+    from dataquality_agent.api.warehouse import build_warehouse_overview
+
+    class _A:
+        def list_tables(self):
+            return ["a", "b"]
+
+        def row_count(self, t):
+            return 1
+
+    class _L:
+        def all_edges(self):
+            return [("b", "a")]
+
+    ov = build_warehouse_overview(_A(), lineage=_L())
+    assert ov["edges"] == [("b", "a")]

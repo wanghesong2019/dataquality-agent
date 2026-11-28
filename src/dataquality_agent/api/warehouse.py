@@ -18,12 +18,13 @@ def _layer_of(name: str) -> str:
     return "ods"
 
 
-def build_warehouse_overview(adapter) -> dict:
+def build_warehouse_overview(adapter, lineage=None) -> dict:
     """五层概览：{layers, tables, edges}，供 /warehouse 端点返回。
 
     - layers: {层名: [表名]}（表名按字典序，稳定）
     - tables: [{name, layer, rows}]（含行数）
     - edges: [[parent, child]]（血缘边，过滤到实际存在的表）
+    - lineage: 血缘 provider（缺省内置 Lineage；生产可换 dbt/OpenLineage 实现）
     """
     tables = sorted(adapter.list_tables())
     layers = {"ods": [], "dwd": [], "dim": [], "dws": [], "ads": []}
@@ -32,5 +33,6 @@ def build_warehouse_overview(adapter) -> dict:
         layer = _layer_of(name)
         layers[layer].append(name)
         table_rows.append({"name": name, "layer": layer, "rows": adapter.row_count(name)})
-    edges = [(p, c) for (p, c) in Lineage().all_edges() if p in tables and c in tables]
+    provider = lineage or Lineage()
+    edges = [(p, c) for (p, c) in provider.all_edges() if p in tables and c in tables]
     return {"layers": layers, "tables": table_rows, "edges": edges}

@@ -12,6 +12,20 @@
 
 生产该从数仓元数据自动采集（dbt/OpenLineage），这里是 demo 硬编码。
 """
+from typing import Protocol
+
+
+class LineageProvider(Protocol):
+    """表级血缘 provider 协议：all_edges / upstream / downstream。
+
+    `Lineage` 是内置的 Olist 硬编码实现；生产可接 dbt manifest / OpenLineage / 元数据库。
+    `/warehouse` 与血缘图只消费 all_edges() 的「节点+边」，换 provider 前端零改动。
+    """
+
+    def all_edges(self) -> list[tuple[str, str]]: ...
+    def upstream(self, table: str) -> list[str]: ...
+    def downstream(self, table: str) -> list[str]: ...
+
 
 # FK 依赖（归因溯源用；与 check_orphan 的逐对校验对齐）
 _FK_LINEAGE: dict[str, list[str]] = {
