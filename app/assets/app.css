@@ -417,6 +417,20 @@ body {
 .expected { color: var(--low); }
 .actual { color: var(--high); }
 
+/* ---------- 各拍叙事头（大字结论 + 一句话） ---------- */
+.narrative { margin-bottom: 1rem; }
+.narrative-big { font-size: 1.5rem; font-weight: 600; line-height: 1.3; }
+.narrative-num { color: var(--accent); font-family: var(--mono); }
+.narrative-line { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
+
+/* 归因/整改卡片右下标注「对应 <异常>」，与 anomalies 按索引一一对齐 */
+.diag-anomaly, .remed-anomaly {
+  margin-left: auto;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
 /* ---------- 归因 / 整改 / 审批 ---------- */
 .diag-card {
   border: 1px solid var(--line);

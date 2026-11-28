@@ -149,24 +149,37 @@
     svg.innerHTML = paths;
   }
 
+  // 各拍叙事头：大字结论（数字高亮）+ 一句话叙事
+  function narrative(bigHtml, line) {
+    return `<div class="narrative">
+      <div class="narrative-big">${bigHtml}</div>
+      <div class="narrative-line">${esc(line)}</div>
+    </div>`;
+  }
+
   // ---------- ② 检测 ----------
   function renderDetection() {
     const anomalies = patrolState('anomalies');
     if (anomalies === null) {
       return '<div class="empty">尚未巡检。点「触发巡检」开始。</div>';
     }
-    if (anomalies.length === 0) {
-      return '<h2 class="section-title">检测</h2><div class="empty">无异常 —— 数仓干净（注入故障前）。</div>';
-    }
     const count = (l) => anomalies.filter((a) => a.layer === l).length;
+    if (anomalies.length === 0) {
+      return `<h2 class="section-title">检测</h2>
+        ${narrative('检出 <span class="narrative-num">0</span> 条异常', '数仓干净 —— 注入故障前无异常。')}
+        <div class="empty">无异常。</div>`;
+    }
+    const l0 = count('l0'), l1 = count('l1'), l2 = count('l2');
     const funnel = `<div class="funnel">
-      <div class="funnel-stage"><div class="fs-label">L0 规则</div><div class="fs-count">${count('l0')}</div></div>
-      <div class="funnel-stage"><div class="fs-label">L1 统计</div><div class="fs-count">${count('l1')}</div></div>
-      <div class="funnel-stage"><div class="fs-label">L2 语义</div><div class="fs-count">${count('l2')}</div></div>
+      <div class="funnel-stage"><div class="fs-label">L0 规则</div><div class="fs-count">${l0}</div></div>
+      <div class="funnel-stage"><div class="fs-label">L1 统计</div><div class="fs-count">${l1}</div></div>
+      <div class="funnel-stage"><div class="fs-label">L2 语义</div><div class="fs-count">${l2}</div></div>
     </div>`;
     const cards = anomalies.map(anomalyCard).join('');
     return `<h2 class="section-title">检测</h2>
-      <p class="section-sub">${anomalies.length} 条异常，点开看结构化证据（SQL + 命中行 + 期望 vs 实际）。</p>${funnel}${cards}`;
+      ${narrative(`检出 <span class="narrative-num">${anomalies.length}</span> 条异常`,
+        `L0 规则 ${l0} · L1 统计 ${l1} · L2 语义 ${l2} —— 先确定性兜底，抓不到再统计，最后才问 LLM`)}
+      ${funnel}${cards}`;
   }
 
   function anomalyCard(a) {
@@ -204,17 +217,23 @@
     if (!diags.length) {
       return '<h2 class="section-title">归因</h2><div class="empty">尚无归因结果。</div>';
     }
-    const cards = diags.map((d) => {
+    const anomalies = patrolState('anomalies') || [];
+    const cards = diags.map((d, i) => {
       const chain = (d.evidence_chain || []).length;
       const cases = (d.matched_cases || []).length;
+      const a = anomalies[i];
+      const tag = a ? `<span class="diag-anomaly">对应 ${esc(a.type)} · ${esc(a.table)}</span>` : '';
       return `<div class="diag-card"><div class="diag-head">
         <span class="diag-cat">${esc(d.root_cause_category)}</span>
         <span class="diag-conf">${(Number(d.confidence) * 100).toFixed(0)}%</span>
         <span class="diag-meta">证据链 ${chain} 条 · 命中案例 ${cases} 个</span>
+        ${tag}
       </div></div>`;
     }).join('');
     return `<h2 class="section-title">归因</h2>
-      <p class="section-sub">薄 Agent：确定性取证 + 单次 LLM 判定根因。</p>${cards}`;
+      ${narrative(`<span class="narrative-num">${diags.length}</span> 条异常已定位根因`,
+        '确定性取证（血缘/表结构/相似案例）+ 单次 LLM 判定，每条带置信度')}
+      ${cards}`;
   }
 
   // ---------- ④ 整改 ----------
@@ -223,15 +242,24 @@
     if (!rems.length) {
       return '<h2 class="section-title">整改</h2><div class="empty">尚无整改方案。</div>';
     }
-    const cards = rems.map((r) => `<div class="remed-card">
-      <div class="remed-head">
-        <span class="action">${esc(r.action_type)}</span>
-        <span class="badge ${r.risk_level}">${r.risk_level}</span>
-      </div>
-      ${r.sql_or_suggestion ? `<div class="remed-sql">${esc(r.sql_or_suggestion)}</div>` : ''}
-    </div>`).join('');
+    const anomalies = patrolState('anomalies') || [];
+    const high = rems.filter((r) => r.risk_level === 'high').length;
+    const cards = rems.map((r, i) => {
+      const a = anomalies[i];
+      const tag = a ? `<span class="remed-anomaly">对应 ${esc(a.type)} · ${esc(a.table)}</span>` : '';
+      return `<div class="remed-card">
+        <div class="remed-head">
+          <span class="action">${esc(r.action_type)}</span>
+          <span class="badge ${r.risk_level}">${r.risk_level}</span>
+          ${tag}
+        </div>
+        ${r.sql_or_suggestion ? `<div class="remed-sql">${esc(r.sql_or_suggestion)}</div>` : ''}
+      </div>`;
+    }).join('');
     return `<h2 class="section-title">整改</h2>
-      <p class="section-sub">分级方案：fix_sql 直接修 / ticket 人工判断，风险红黄绿。</p>${cards}`;
+      ${narrative(`<span class="narrative-num">${rems.length}</span> 条方案 · <span class="narrative-num">${high}</span> 条高危需审批`,
+        '能确定性修的给 SQL，真相丢失的开工单，高危一律人工审批')}
+      ${cards}`;
   }
 
   // ---------- ⑤ 审批 ----------
@@ -245,7 +273,9 @@
         <div style="margin-top:.3rem;font-family:var(--mono);font-size:.78rem;white-space:pre-wrap">${esc(r.sql_or_suggestion || '')}</div>
       </div>`).join('');
       return `<h2 class="section-title">审批</h2>
-        <p class="section-sub">${highRisk.length} 条高危整改只提案不执行，等你拍板。</p>${cards}
+        ${narrative(`<span class="narrative-num">${highRisk.length}</span> 条高危整改`,
+          'Agent 没有写库能力，高危修复只提案不执行，由你拍板')}
+        ${cards}
         <div class="approval-actions">
           <button class="btn approve" onclick="window.dqApprove('approved')">批准全部</button>
           <button class="btn reject" onclick="window.dqApprove('rejected')">拒绝全部</button>
