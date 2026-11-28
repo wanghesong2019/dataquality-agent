@@ -1,6 +1,6 @@
 import json
 
-from dataquality_agent.agents.remediate import _rule_check, make_remediate_node
+from dataquality_agent.agents.remediate import _rule_check, classify_reversibility, make_remediate_node
 from dataquality_agent.models import Anomaly, Diagnosis, Remediation
 
 
@@ -93,3 +93,27 @@ def test_remediate_degrades_on_llm_error():
     r = result["remediations"][0]
     assert r.action_type == "ticket"
     assert r.risk_level == "low"
+
+
+def test_classify_reversibility():
+    """可回滚性确定性分级：drop/alter→不可逆；update→有副作用可回滚；delete/insert→可回滚；ticket→不可逆。"""
+    assert classify_reversibility("fix_sql", "DROP TABLE orders") == "irreversible"
+    assert classify_reversibility("fix_sql", "ALTER TABLE orders DROP COLUMN x") == "irreversible"
+    assert classify_reversibility("fix_sql", "TRUNCATE orders") == "irreversible"
+    assert classify_reversibility("fix_sql", "UPDATE products SET product_weight_g = 0") == "reversible_side_effect"
+    assert classify_reversibility("fix_sql", "DELETE FROM orders WHERE order_id IN (1,2)") == "reversible"
+    assert classify_reversibility("fix_sql", "INSERT INTO orders SELECT * FROM orders") == "reversible"
+    assert classify_reversibility("ticket", "") == "irreversible"
+
+
+def test_remediate_node_sets_reversibility():
+    """整改节点在每条 remediation 上落 reversibility（确定性，非 LLM 填）。"""
+    model = FakeModel({
+        "action_type": "fix_sql",
+        "sql_or_suggestion": "DELETE FROM orders WHERE order_id IN (1,2)",
+        "risk_level": "low",
+    })
+    node = make_remediate_node(model, FakeAdapter())
+    result = node(_state(Anomaly(type="duplicate", table="orders"),
+                         Diagnosis(root_cause_category="脏数据注入", confidence=0.9)))
+    assert result["remediations"][0].reversibility == "reversible"

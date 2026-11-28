@@ -119,6 +119,27 @@ def _rule_check(candidate: Remediation, whitelist: set[str]) -> list[str]:
     return failures
 
 
+def classify_reversibility(action_type: str, sql: str) -> str:
+    """按「可回滚性」确定性分级（不靠 LLM），决定自动修复 vs 人工门禁的边界。
+
+    - 非 fix_sql（ticket/alert）→ irreversible（数据丢失/人工，不可自动）
+    - drop/truncate/alter → irreversible（删表/改 schema，不可逆）
+    - update → reversible_side_effect（维表更新，可回滚但有副作用）
+    - insert/delete → reversible（分区重算/去重，幂等可回滚）
+    - 其余（如无 WHERE 的裸写）→ irreversible（保守兜底）
+    """
+    s = sql.lower()
+    if action_type != "fix_sql":
+        return "irreversible"
+    if re.search(r"\b(drop|truncate|alter)\b", s):
+        return "irreversible"
+    if re.search(r"\bupdate\b", s):
+        return "reversible_side_effect"
+    if re.search(r"\b(insert|delete)\b", s):
+        return "reversible"
+    return "irreversible"
+
+
 def _llm_critic(candidate: Remediation, anomaly, diagnosis, model) -> CriticVerdict:
     """LLM 语义评审：只判规则查不了的软问题（action_type 归类、建议是否对得上根因、risk_level 语义）。"""
     resp = model.chat(
@@ -176,11 +197,14 @@ def make_remediate_node(model, adapter, max_rounds: int = 3):
         remediations = []
         for a, d in zip(state.get("anomalies", []), state.get("diagnoses", [])):
             try:
-                remediations.append(_remediate_one(a, d, model, whitelist, max_rounds))
+                r = _remediate_one(a, d, model, whitelist, max_rounds)
             except Exception as exc:
                 # 单条 LLM 失败不拖垮整次整改：降级 ticket/low 并记录原因
-                remediations.append(Remediation(action_type="ticket",
-                                                sql_or_suggestion=f"remediation failed: {exc}",
-                                                risk_level="low"))
+                r = Remediation(action_type="ticket",
+                                sql_or_suggestion=f"remediation failed: {exc}",
+                                risk_level="low")
+            # 可回滚性分级（确定性规则，与 LLM 无关，统一在此落）
+            remediations.append(r.model_copy(
+                update={"reversibility": classify_reversibility(r.action_type, r.sql_or_suggestion)}))
         return {"remediations": remediations}
     return remediate
