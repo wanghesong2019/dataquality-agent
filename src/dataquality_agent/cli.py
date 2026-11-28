@@ -115,10 +115,11 @@ def _cmd_serve(args) -> int:
 
     settings = Settings(data_dir=str(data_dir), db_path=str(data_dir / "warehouse.duckdb"),
                         checkpoint_path=str(Path(args.dir) / "checkpoints.sqlite"))
-    runtime, demo, wh = build_demo_runtime(settings)
+    runtime, demo, wh = build_demo_runtime(settings, assertions_path=args.assertions_path)
 
     static_dir = str(Path(__file__).resolve().parents[2] / "app")
-    app = create_app(runtime, static_dir=static_dir, demo=demo, warehouse=wh)
+    app = create_app(runtime, static_dir=static_dir,
+                     demo=None if args.no_demo else demo, warehouse=wh)
 
     import uvicorn
 
@@ -156,6 +157,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dir", required=True)
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--assertions", dest="assertions_path", default=None,
+                   help="Declarative L0 assertion catalog YAML path (default: built-in Olist catalog)")
+    p.add_argument("--no-demo", action="store_true",
+                   help="do not register /demo/reset + /demo/inject endpoints (production mode)")
     p.add_argument("--no-scheduler", action="store_true", help="disable the periodic patrol scheduler")
     p.set_defaults(func=_cmd_serve)
 

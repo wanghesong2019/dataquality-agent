@@ -87,7 +87,7 @@ def test_serve_no_key_hint(monkeypatch, capsys, tmp_path):
 
     captured = {}
 
-    def fake_build_demo_runtime(settings):
+    def fake_build_demo_runtime(settings, assertions_path=None):
         return object(), object(), object()
 
     def fake_uvicorn_run(app, host="0.0.0.0", port=8000, **kwargs):
@@ -103,6 +103,66 @@ def test_serve_no_key_hint(monkeypatch, capsys, tmp_path):
     assert rc == 0
     assert "DEEPSEEK_API_KEY" in out.err  # 无 key 提示（stderr）
     assert captured["port"] == 9000
+
+
+def test_serve_assertions_passed(monkeypatch, tmp_path):
+    import dataquality_agent.api.wiring as wiring
+    import uvicorn
+    from dataquality_agent import cli
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "olist_orders_dataset.csv").write_text("")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+
+    captured = {}
+
+    def fake_build_demo_runtime(settings, assertions_path=None):
+        captured["assertions_path"] = assertions_path
+        return object(), object(), object()
+
+    def fake_uvicorn_run(app, host="0.0.0.0", port=8000, **kwargs):
+        pass
+
+    monkeypatch.setattr(wiring, "build_demo_runtime", fake_build_demo_runtime)
+    monkeypatch.setattr(uvicorn, "run", fake_uvicorn_run)
+
+    rc = cli.main(["serve", "--dir", str(tmp_path), "--assertions", "/tmp/a.yaml",
+                   "--no-scheduler"])
+    assert rc == 0
+    assert captured["assertions_path"] == "/tmp/a.yaml"
+
+
+def test_serve_no_demo(monkeypatch, tmp_path):
+    import dataquality_agent.api.wiring as wiring
+    import dataquality_agent.api.main as apimain
+    import uvicorn
+    from dataquality_agent import cli
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "olist_orders_dataset.csv").write_text("")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test")
+
+    captured = {}
+
+    def fake_build_demo_runtime(settings, assertions_path=None):
+        return object(), object(), object()
+
+    def fake_create_app(runtime, static_dir=None, demo=None, warehouse=None):
+        captured["demo"] = demo
+        captured["warehouse"] = warehouse
+        return object()
+
+    def fake_uvicorn_run(app, host="0.0.0.0", port=8000, **kwargs):
+        pass
+
+    monkeypatch.setattr(wiring, "build_demo_runtime", fake_build_demo_runtime)
+    monkeypatch.setattr(apimain, "create_app", fake_create_app)
+    monkeypatch.setattr(uvicorn, "run", fake_uvicorn_run)
+
+    rc = cli.main(["serve", "--dir", str(tmp_path), "--no-demo", "--no-scheduler"])
+    assert rc == 0
+    assert captured["demo"] is None
+    assert captured["warehouse"] is not None
 
 
 def test_run_times_out_when_stuck(monkeypatch, capsys, tmp_path):

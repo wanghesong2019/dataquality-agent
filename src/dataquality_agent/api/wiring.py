@@ -32,12 +32,13 @@ def _build_tracer_backend() -> LangfuseBackend:
     )
 
 
-def build_demo_runtime(settings: Settings | None = None):
+def build_demo_runtime(settings: Settings | None = None, assertions_path: str | None = None):
     """装配 demo 完整件，共享同一 DuckDB 连接，返回 (runtime, demo_controller, adapter)。
 
     - runtime：完整巡检图（巡检→薄归因→整改→审批→报告）。
     - demo_controller：reset（重建干净数仓）+ inject（现场注入 5 类故障）闭包，复用同一 warehouse 连接。
     - adapter：DuckDBAdapter（供 /warehouse 五层概览端点）。
+    - assertions_path：声明式 L0 断言 YAML（透传给 make_inspect_node；缺省 None = 内置 Olist 默认目录）。
 
     归因走「确定性证据装配 + 单一 LLM 调用」的薄 Agent；模型走 DeepSeek function calling；
     HITL 用 SqliteSaver（审批状态跨进程重启不丢）。
@@ -56,7 +57,7 @@ def build_demo_runtime(settings: Settings | None = None):
     checkpointer = SqliteSaver(sqlite3.connect(settings.checkpoint_path, check_same_thread=False, timeout=30))
 
     graph = build_graph(
-        make_inspect_node(wh, adapter),
+        make_inspect_node(wh, adapter, assertions_path=assertions_path),
         make_thin_diagnose_node(adapter, wh, Lineage(), retriever),
         make_remediate_node(adapter, wh),
         make_approve_node(tracer=adapter.tracer),
@@ -79,7 +80,7 @@ def build_demo_runtime(settings: Settings | None = None):
     return runtime, demo, wh
 
 
-def build_runtime(settings: Settings | None = None) -> PatrolRuntime:
+def build_runtime(settings: Settings | None = None, assertions_path: str | None = None) -> PatrolRuntime:
     """装配完整巡检图并返回 PatrolRuntime（demo 控制器/适配器留给 serve 命令用）。"""
-    runtime, _, _ = build_demo_runtime(settings)
+    runtime, _, _ = build_demo_runtime(settings, assertions_path=assertions_path)
     return runtime

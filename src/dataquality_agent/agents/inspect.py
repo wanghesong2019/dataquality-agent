@@ -56,12 +56,16 @@ from dataquality_agent.detection.runner import run_detection
 from dataquality_agent.observability.tracing import trace_step
 
 
-def make_inspect_node(adapter, semantic_model=None):
-    """返回巡检节点函数。conn/semantic_model 通过闭包注入（不放进 state——state 需可序列化）。"""
+def make_inspect_node(adapter, semantic_model=None, assertions_path=None):
+    """返回巡检节点函数。conn/semantic_model/assertions_path 通过闭包注入（不放进 state——state 需可序列化）。
+
+    assertions_path：声明式 L0 断言 YAML（缺省 None = 内置 Olist 默认目录），serve --assertions 透传，
+    让正式接入其它数仓时可换断言目录而不改装配逻辑。
+    """
     tracer = getattr(semantic_model, "tracer", None)
 
     @trace_step(tracer, "node:inspect")
     def inspect(state):
-        report = run_detection(adapter, semantic_model=semantic_model)
+        report = run_detection(adapter, semantic_model=semantic_model, assertions_path=assertions_path)
         return {"anomalies": report.anomalies}
     return inspect
