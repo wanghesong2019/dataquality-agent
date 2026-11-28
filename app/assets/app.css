@@ -566,6 +566,11 @@ body {
   color: var(--ink);
 }
 
+/* 复检结果：绿=消除 / 红=未消除 / 灰=ticket 需上游重跑 */
+.recheck-ok { color: var(--low); font-weight: 600; }
+.recheck-fail { color: var(--high); font-weight: 600; }
+.recheck-skip { color: var(--muted); }
+
 /* ---------- 空态 / 错误 ---------- */
 .empty {
   padding: 2.5rem 1rem;

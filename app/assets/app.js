@@ -59,7 +59,8 @@
     if (n === 2) return renderDiagnosis();
     if (n === 3) return renderRemediation();
     if (n === 4) return renderApproval();
-    if (n === 5) return renderObservability();
+    if (n === 5) return renderRecheck();
+    if (n === 6) return renderObservability();
     return '';
   }
 
@@ -291,7 +292,42 @@
     return '<h2 class="section-title">审批</h2><div class="empty">无待审批项（低危/无高危自动完成，或已审批）。</div>';
   }
 
-  // ---------- ⑥ 可观测 ----------
+  // ---------- ⑥ 复检（沙箱复检：修复方案在隔离沙箱执行 + 重跑检测验证） ----------
+  function renderRecheck() {
+    const rechecks = patrolState('rechecks');
+    if (rechecks === null) {
+      return '<h2 class="section-title">复检</h2><div class="empty">尚未巡检。点「触发巡检」开始。</div>';
+    }
+    if (!rechecks.length) {
+      return '<h2 class="section-title">复检</h2><div class="empty">无异常，无需复检。</div>';
+    }
+    const REV_CN = {
+      reversible: '可回滚', reversible_side_effect: '可回滚·有副作用',
+      irreversible: '不可逆', unknown: '未知',
+    };
+    const rows = rechecks.map((r) => {
+      const cls = r.resolved ? 'recheck-ok' : (r.action === 'ticket' ? 'recheck-skip' : 'recheck-fail');
+      const txt = r.resolved ? '已消除' : (r.action === 'ticket' ? '需上游重跑' : '未消除');
+      return `<tr>
+        <td class="mono">${esc(r.anomaly_type)} · ${esc(r.table)}</td>
+        <td class="mono">${esc(r.action)}</td>
+        <td>${REV_CN[r.reversibility] || esc(r.reversibility)}</td>
+        <td class="mono">${r.applied ? '✓' : '—'}</td>
+        <td class="${cls}">${txt}</td>
+      </tr>`;
+    }).join('');
+    const nResolved = rechecks.filter((r) => r.resolved).length;
+    const nTicket = rechecks.filter((r) => r.action === 'ticket').length;
+    return `<h2 class="section-title">复检</h2>
+      ${narrative(`<span class="narrative-num">${nResolved}</span> 条已消除 · <span class="narrative-num">${nTicket}</span> 条需上游重跑`,
+        '修复方案先在隔离沙箱执行、重跑检测验证：可回滚的自动修好，数据丢失类的开 ticket 等上游重跑，不碰生产库。')}
+      <div class="panel"><div class="panel-head">沙箱复检结果</div>
+        <div class="panel-body"><table class="cost-table">
+          <tr><th>异常</th><th>方案</th><th>可回滚性</th><th>执行</th><th>结果</th></tr>${rows}
+        </table></div></div>`;
+  }
+
+  // ---------- ⑦ 可观测 ----------
   const STEP_NAMES = {
     'node:inspect': '检测', 'node:diagnose': '归因', 'node:remediate': '整改',
     'node:approve': '审批', 'node:report': '报告',
