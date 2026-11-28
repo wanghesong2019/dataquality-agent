@@ -24,6 +24,7 @@ class CaseQuery(BaseModel):
     column: str | None = None
     probe_features: dict[str, str] = Field(default_factory=dict)  # 已分桶的确定性探针特征
     dynamics: str = ""                      # cliff / erosion / snapshot
+    root_causes: list[str] = Field(default_factory=list)  # 多根因（DiagDBench）；空则退化单根因 anomaly_type
 
 
 class CaseHit(BaseModel):

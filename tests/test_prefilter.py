@@ -43,3 +43,14 @@ def test_index_preserves_dynamics_for_prefilter():
     q = CaseQuery(anomaly_type="null_rate", table="t", dynamics="cliff")
     ids, _ = prefilter(r.docs, q, _Lin())
     assert "c1" in ids  # 固化 dynamics="cliff" 应覆盖 type 默认的 snapshot
+
+
+def test_prefilter_root_cause_set_intersection():
+    """多根因：单根因 query 应命中根因集合含它的案例（集合交集，非字符串全等）。"""
+    cases = [
+        {"id": "c1", "type": "A + B", "root_causes": ["A", "B"], "table": "t1", "column": "x", "root_cause": "x"},
+        {"id": "c2", "type": "C", "root_causes": ["C"], "table": "t2", "column": "x", "root_cause": "x"},
+    ]
+    q = CaseQuery(anomaly_type="A", root_causes=["A"], table="t1", dynamics="snapshot")
+    ids, _ = prefilter(cases, q, _Lin())
+    assert "c1" in ids and "c2" not in ids  # A ∩ {A,B} ≠ ∅，A ∩ {C} = ∅
