@@ -89,6 +89,19 @@ class Approval(BaseModel):
     decision: str = "pending"  # pending / approved / rejected
 
 
+class RecheckResult(BaseModel):
+    """复检结果：在隔离沙箱执行 fix_sql 后，某条异常是否被消除。"""
+
+    anomaly_type: str
+    table: str
+    action: str          # fix_sql / ticket / ...
+    risk_level: str      # low / medium / high
+    reversibility: str   # reversible / reversible_side_effect / irreversible / unknown
+    decision: str        # auto / approved / rejected / pending
+    applied: bool        # fix_sql 是否在沙箱执行成功
+    resolved: bool       # 复检后该异常是否消失
+
+
 class Report(BaseModel):
     """报告 Agent 的产出：巡检汇总。"""
 
