@@ -219,6 +219,10 @@ def build_triage_prompt(anomalies) -> str:
 
 # ---- 报告（report）----
 
-def build_report_prompt(anomaly_count: int, remediation_count: int) -> str:
-    """报告 prompt：给汇总数字 → 生成一句总结。"""
-    return f"Summary: {anomaly_count} anomalies, {remediation_count} remediation plans"
+def build_report_prompt(anomaly_count: int, remediation_count: int, high_risk_count: int = 0) -> str:
+    """报告 prompt：给汇总数字 → 生成一句中文巡检结论（面向人读，非工程 dump）。"""
+    return (
+        f"你是数据质量巡检的汇总报告人。本次巡检检出 {anomaly_count} 条异常，"
+        f"生成 {remediation_count} 条整改方案，其中 {high_risk_count} 条高危需人工审批。"
+        "请用一句简洁的中文总结本次巡检结论（不超过 40 字），直接输出总结句，不要加前缀或解释。"
+    )

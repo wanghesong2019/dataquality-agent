@@ -10,12 +10,18 @@ def make_report_node(model):
 
     @trace_step(tracer, "node:report")
     def report(state):
-        n_anomalies = len(state.get("anomalies", []))
-        n_remediations = len(state.get("remediations", []))
+        anomalies = state.get("anomalies", [])
+        remediations = state.get("remediations", [])
+        n_anomalies = len(anomalies)
+        n_remediations = len(remediations)
+        n_high = sum(1 for r in remediations if getattr(r, "risk_level", "low") == "high")
         try:
-            summary = model(build_report_prompt(n_anomalies, n_remediations))
+            summary = model(build_report_prompt(n_anomalies, n_remediations, n_high)).strip()
         except Exception:
-            summary = f"{n_anomalies} anomalies, {n_remediations} remediation plans"
+            summary = (
+                f"本次巡检检出 {n_anomalies} 条异常，生成 {n_remediations} 条整改方案，"
+                f"其中 {n_high} 条高危需人工审批。"
+            )
         return {"report": Report(
             summary=summary, anomaly_count=n_anomalies, remediation_count=n_remediations,
         )}

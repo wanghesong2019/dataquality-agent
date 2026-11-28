@@ -311,26 +311,38 @@
     return v;
   }
 
-  // 巡检报告（报告 Agent 的最终结论）：可点击展开
+  // 巡检报告（报告 Agent 的最终结论）：可点击展开，结构化中文，非英文 dump
   function renderReport() {
-    const report = (state.patrol && state.patrol.state && state.patrol.state.report) || null;
+    const s = state.patrol && state.patrol.state;
+    const report = (s && s.report) || null;
     if (!report) {
       return '<div class="panel"><div class="panel-body obs-note">巡检报告：审批通过后由报告 Agent 生成。</div></div>';
     }
-    const n = report.anomaly_count || 0;
-    const m = report.remediation_count || 0;
-    const c = (state.patrol.cost && state.patrol.cost.total_cost) || 0;
+    const anomalies = (s && s.anomalies) || [];
+    const diagnoses = (s && s.diagnoses) || [];
+    const remediations = (s && s.remediations) || [];
+    const cost = state.patrol.cost || {};
+    const layerCount = (l) => anomalies.filter((a) => a.layer === l).length;
+    const nHigh = remediations.filter((r) => r.risk_level === 'high').length;
+    const confAvg = diagnoses.length
+      ? Math.round(diagnoses.reduce((t, d) => t + (Number(d.confidence) || 0), 0) / diagnoses.length * 100)
+      : 0;
+    const item = (k, v, sub) => `<div class="report-item"><span class="ri-k">${k}</span><span class="ri-v">${v}</span><span class="ri-sub">${sub}</span></div>`;
+
     return `<div class="report-card" onclick="this.classList.toggle('open')">
       <div class="report-head">
         <span class="report-title">巡检报告</span>
-        <span class="report-meta">${n} 条异常 · ${m} 条整改</span>
+        <span class="report-meta">${anomalies.length} 条异常 · ${remediations.length} 条整改</span>
         <span class="chev">▾</span>
       </div>
       <div class="report-body">
-        <p class="report-summary">${esc(report.summary || '')}</p>
-        <div class="report-stats">
-          <span>异常 ${n}</span><span>整改 ${m}</span><span>成本 ¥${Number(c).toFixed(4)}</span>
+        <div class="report-grid">
+          ${item('检出', `${anomalies.length} 条异常`, `L0 ${layerCount('l0')} · L1 ${layerCount('l1')} · L2 ${layerCount('l2')}`)}
+          ${item('归因', `${diagnoses.length} 条已定位`, diagnoses.length ? `平均置信度 ${confAvg}%` : '—')}
+          ${item('整改', `${remediations.length} 条方案`, `${nHigh} 条高危需审批`)}
+          ${item('成本', `¥${Number(cost.total_cost || 0).toFixed(4)}`, `${(cost.total_tokens || 0).toLocaleString()} token · ${cost.llm_calls || 0} 次调用`)}
         </div>
+        <div class="report-conclusion">${esc(report.summary || '')}</div>
       </div>
     </div>`;
   }
