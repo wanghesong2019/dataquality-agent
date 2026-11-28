@@ -129,6 +129,7 @@ class AgentState(TypedDict, total=False):
     diagnoses: list[Diagnosis]
     remediations: list[Remediation]
     approvals: list[Approval]
+    rechecks: list[RecheckResult]  # 沙箱复检结果（recheck 节点产出）
     report: Report | None
     loop_count: int  # 防循环计数器
     cost: CostLedger  # 成本台账

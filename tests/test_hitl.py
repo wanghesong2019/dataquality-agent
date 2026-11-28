@@ -28,10 +28,14 @@ def test_high_risk_interrupt_and_resume():
     def remediate(state):
         return {"remediations": [Remediation(action_type="fix_sql", sql_or_suggestion="DELETE", risk_level="high")]}
 
+    def recheck(state):
+        return {"rechecks": []}
+
     def report(state):
         return {"report": Report(summary="done")}
 
-    graph = build_graph(inspect, diagnose, remediate, make_approve_node(), report, checkpointer=MemorySaver())
+    graph = build_graph(inspect, diagnose, remediate, make_approve_node(), recheck, report,
+                        checkpointer=MemorySaver())
     config = {"configurable": {"thread_id": "hitl-test"}}
     first = graph.invoke({}, config)
     # 停在了 approve 节点（interrupt），report 还没产出

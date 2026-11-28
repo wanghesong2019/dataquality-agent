@@ -23,10 +23,13 @@ def _mock_graph(high_risk=True, checkpointer=None):
         risk = "high" if high_risk else "low"
         return {"remediations": [Remediation(action_type="fix_sql", sql_or_suggestion="DELETE", risk_level=risk)]}
 
+    def recheck(state):
+        return {"rechecks": []}
+
     def report(state):
         return {"report": Report(summary="done")}
 
-    return build_graph(inspect, diagnose, remediate, make_approve_node(), report,
+    return build_graph(inspect, diagnose, remediate, make_approve_node(), recheck, report,
                        checkpointer=checkpointer or MemorySaver())
 
 
@@ -227,10 +230,13 @@ def test_trigger_async_returns_running_then_completes():
     def remediate(state):
         return {"remediations": [Remediation(action_type="fix_sql", sql_or_suggestion="DELETE", risk_level="low")]}
 
+    def recheck(state):
+        return {"rechecks": []}
+
     def report(state):
         return {"report": Report(summary="done")}
 
-    graph = build_graph(slow_inspect, diagnose, remediate, make_approve_node(), report,
+    graph = build_graph(slow_inspect, diagnose, remediate, make_approve_node(), recheck, report,
                         checkpointer=MemorySaver())
     rt = PatrolRuntime(graph)
     rid = rt.trigger()["run_id"]
@@ -263,7 +269,7 @@ def test_trigger_failure_sets_failed_status():
     def crash(state):
         raise RuntimeError("boom")
 
-    graph = build_graph(crash, crash, crash, make_approve_node(), crash, checkpointer=MemorySaver())
+    graph = build_graph(crash, crash, crash, make_approve_node(), crash, crash, checkpointer=MemorySaver())
     rt = PatrolRuntime(graph)
     rid = rt.trigger()["run_id"]
     _wait_runtime_status(rt, rid, "failed")

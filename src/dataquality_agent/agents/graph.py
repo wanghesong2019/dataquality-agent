@@ -11,7 +11,14 @@ def _route(state) -> str:
     return "report"
 
 
-def build_graph(inspect_fn, diagnose_fn, remediate_fn, approve_fn, report_fn, checkpointer=None):
+def _route_recheck(state) -> str:
+    """整改后有高危 → 审批；否则 → 复检（无高危时不打扰人，但仍走沙箱复检验证）。"""
+    if any(r.requires_approval for r in state.get("remediations", [])):
+        return "approve"
+    return "recheck"
+
+
+def build_graph(inspect_fn, diagnose_fn, remediate_fn, approve_fn, recheck_fn, report_fn, checkpointer=None):
     """构建并编译图。节点函数签名：fn(state) -> dict（部分状态更新）。
     checkpointer 用于 HITL 暂停/恢复（interrupt 需要持久化状态）。"""
     g = StateGraph(AgentState)
@@ -19,12 +26,14 @@ def build_graph(inspect_fn, diagnose_fn, remediate_fn, approve_fn, report_fn, ch
     g.add_node("diagnose", diagnose_fn)
     g.add_node("remediate", remediate_fn)
     g.add_node("approve", approve_fn)
+    g.add_node("recheck", recheck_fn)
     g.add_node("report", report_fn)
     g.set_entry_point("inspect")
     g.add_edge("inspect", "diagnose")
     g.add_edge("diagnose", "remediate")
-    g.add_conditional_edges("remediate", _route, {"approve": "approve", "report": "report"})
-    g.add_edge("approve", "report")
+    g.add_conditional_edges("remediate", _route_recheck, {"approve": "approve", "recheck": "recheck"})
+    g.add_edge("approve", "recheck")
+    g.add_edge("recheck", "report")
     g.add_edge("report", END)
     return g.compile(checkpointer=checkpointer)
 

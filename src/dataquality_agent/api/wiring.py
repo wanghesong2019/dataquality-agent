@@ -10,6 +10,7 @@ from dataquality_agent.agents.diagnose import make_thin_diagnose_node
 from dataquality_agent.agents.graph import build_graph
 from dataquality_agent.agents.hitl import make_approve_node
 from dataquality_agent.agents.inspect import make_inspect_node
+from dataquality_agent.agents.recheck import make_recheck_node
 from dataquality_agent.agents.remediate import make_remediate_node
 from dataquality_agent.agents.report import make_report_node
 from dataquality_agent.api.demo import DEMO_SPECS, DemoController, fault_summary
@@ -17,7 +18,7 @@ from dataquality_agent.api.runtime import PatrolRuntime, RunStore
 from dataquality_agent.config import Settings
 from dataquality_agent.data.injector import Injector
 from dataquality_agent.data.lineage import Lineage
-from dataquality_agent.data.warehouse import Warehouse
+from dataquality_agent.data.warehouse import Warehouse, clone_warehouse
 from dataquality_agent.llm import DeepSeekClient, LLMAdapter
 from dataquality_agent.observability.tracing import LangfuseBackend, Tracer
 from dataquality_agent.rag.cases import build_retriever
@@ -56,11 +57,25 @@ def build_demo_runtime(settings: Settings | None = None, assertions_path: str | 
     Path(settings.checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
     checkpointer = SqliteSaver(sqlite3.connect(settings.checkpoint_path, check_same_thread=False, timeout=30))
 
+    def _sandbox_fn(tables):
+        """复检沙箱：把当前数仓（含注入故障）克隆到 temp DuckDB，返回独立 adapter。
+
+        demo 里 DuckDB 太小，全仓克隆（忽略 tables）；生产接 Iceberg/分区时用 tables 部分抽取。
+        """
+        import tempfile
+
+        import duckdb
+
+        tmp = tempfile.mktemp(prefix="dqa_sandbox_", suffix=".duckdb")
+        clone_warehouse(settings.db_path, tmp)
+        return DuckDBAdapter(duckdb.connect(tmp))
+
     graph = build_graph(
         make_inspect_node(wh, adapter, assertions_path=assertions_path),
         make_thin_diagnose_node(adapter, wh, Lineage(), retriever),
         make_remediate_node(adapter, wh),
         make_approve_node(tracer=adapter.tracer),
+        make_recheck_node(_sandbox_fn, tracer=adapter.tracer),
         make_report_node(adapter),
         checkpointer=checkpointer,
     )
