@@ -306,10 +306,13 @@
       irreversible: '不可逆', unknown: '未知',
     };
     const rows = rechecks.map((r) => {
-      const cls = r.resolved ? 'recheck-ok' : (r.action === 'ticket' ? 'recheck-skip' : 'recheck-fail');
-      const txt = r.resolved ? '已消除' : (r.action === 'ticket' ? '需上游重跑' : '未消除');
+      let cls, txt;
+      if (r.resolved) { cls = 'recheck-ok'; txt = '已消除'; }
+      else if (r.layer === 'l2') { cls = 'recheck-skip'; txt = '不可自动验证'; }
+      else if (r.action === 'ticket') { cls = 'recheck-skip'; txt = '需上游重跑'; }
+      else { cls = 'recheck-fail'; txt = '未消除'; }
       return `<tr>
-        <td class="mono">${esc(r.anomaly_type)} · ${esc(r.table)}</td>
+        <td class="mono">${esc(r.anomaly_type)} · ${esc(r.table)}${r.column ? '.' + esc(r.column) : ''}</td>
         <td class="mono">${esc(r.action)}</td>
         <td>${REV_CN[r.reversibility] || esc(r.reversibility)}</td>
         <td class="mono">${r.applied ? '✓' : '—'}</td>

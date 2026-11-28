@@ -94,6 +94,8 @@ class RecheckResult(BaseModel):
 
     anomaly_type: str
     table: str
+    column: str | None = None
+    layer: str = ""      # 异常所在层 l0/l1/l2；l2 复检不带 semantic_model，不可自动验证
     action: str          # fix_sql / ticket / ...
     risk_level: str      # low / medium / high
     reversibility: str   # reversible / reversible_side_effect / irreversible / unknown

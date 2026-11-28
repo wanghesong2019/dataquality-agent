@@ -57,20 +57,26 @@ def make_recheck_node(sandbox_fn, tracer=None):
                 applied[i] = False
 
         after = run_detection(adapter).anomalies
-        after_keys = {(a.type, a.table) for a in after}
+        after_keys = {(a.type, a.table, a.column or "") for a in after}
 
         rechecks = []
         for i, a in enumerate(anomalies):
             r = remediations[i] if i < len(remediations) else None
+            # L2 语义异常 recheck 不带 semantic_model 跑不了，不虚报「已消除」；
+            # L0/L1 按 (type, table, column) 精确对比
+            verifiable = a.layer != "l2"
+            resolved = ((a.type, a.table, a.column or "") not in after_keys) if verifiable else False
             rechecks.append(RecheckResult(
                 anomaly_type=a.type,
                 table=a.table,
+                column=a.column,
+                layer=a.layer,
                 action=r.action_type if r else "none",
                 risk_level=r.risk_level if r else "low",
                 reversibility=r.reversibility if r else "unknown",
                 decision=decision.get(i, "auto"),
                 applied=applied.get(i, False),
-                resolved=(a.type, a.table) not in after_keys,
+                resolved=resolved,
             ))
         return {"rechecks": rechecks}
     return recheck

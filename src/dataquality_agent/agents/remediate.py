@@ -125,7 +125,8 @@ def classify_reversibility(action_type: str, sql: str) -> str:
     - 非 fix_sql（ticket/alert）→ irreversible（数据丢失/人工，不可自动）
     - drop/truncate/alter → irreversible（删表/改 schema，不可逆）
     - update → reversible_side_effect（维表更新，可回滚但有副作用）
-    - insert/delete → reversible（分区重算/去重，幂等可回滚）
+    - delete → 有 WHERE（目标去重）→ reversible；无 WHERE（全表删）→ irreversible
+    - insert → reversible（分区重算/追加，幂等可回滚）
     - 其余（如无 WHERE 的裸写）→ irreversible（保守兜底）
     """
     s = sql.lower()
@@ -135,7 +136,10 @@ def classify_reversibility(action_type: str, sql: str) -> str:
         return "irreversible"
     if re.search(r"\bupdate\b", s):
         return "reversible_side_effect"
-    if re.search(r"\b(insert|delete)\b", s):
+    if re.search(r"\bdelete\b", s):
+        # DELETE 必须有 WHERE（目标去重）；无 WHERE 的裸 DELETE = 全表删除 → 不可逆
+        return "reversible" if re.search(r"\bwhere\b", s) else "irreversible"
+    if re.search(r"\binsert\b", s):
         return "reversible"
     return "irreversible"
 

@@ -121,3 +121,41 @@ def test_recheck_empty():
     node = make_recheck_node(lambda tables: _ExecAdapter())
     result = node(_state([], []))
     assert result["rechecks"] == []
+
+
+def test_recheck_l2_anomaly_unverifiable(monkeypatch):
+    """recheck 不带 semantic_model 跑不了 L2，L2 异常不虚报「已消除」。"""
+    import dataquality_agent.agents.recheck as recheck_mod
+    from dataquality_agent.agents.recheck import make_recheck_node
+
+    adapter = _ExecAdapter()
+    _patch_detection(monkeypatch, recheck_mod, after_anomalies=[])  # recheck 只跑 L0/L1，after 无 L2
+
+    node = make_recheck_node(lambda tables: adapter)
+    result = node(_state(
+        [Anomaly(type="semantic", table="dwd_orders", layer="l2")],
+        [Remediation(action_type="ticket", sql_or_suggestion="", risk_level="low", reversibility="irreversible")],
+    ))
+    r = result["rechecks"][0]
+    assert r.layer == "l2"
+    assert r.resolved is False  # 不可自动验证，不虚报
+
+
+def test_recheck_column_aware_resolved(monkeypatch):
+    """同表同 type 不同列的异常，按 (type, table, column) 精确对比，不互相污染。"""
+    import dataquality_agent.agents.recheck as recheck_mod
+    from dataquality_agent.agents.recheck import make_recheck_node
+
+    adapter = _ExecAdapter()
+    _patch_detection(monkeypatch, recheck_mod, after_anomalies=[
+        Anomaly(type="value_range", table="products", column="col2")])
+
+    node = make_recheck_node(lambda tables: adapter)
+    result = node(_state(
+        [Anomaly(type="value_range", table="products", column="col1"),
+         Anomaly(type="value_range", table="products", column="col2")],
+        [Remediation(action_type="fix_sql", sql_or_suggestion="UPDATE products SET col1=0", risk_level="low"),
+         Remediation(action_type="fix_sql", sql_or_suggestion="UPDATE products SET col2=0", risk_level="low")],
+    ))
+    assert result["rechecks"][0].resolved is True   # col1 已消除
+    assert result["rechecks"][1].resolved is False  # col2 仍在

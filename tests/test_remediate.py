@@ -102,6 +102,7 @@ def test_classify_reversibility():
     assert classify_reversibility("fix_sql", "TRUNCATE orders") == "irreversible"
     assert classify_reversibility("fix_sql", "UPDATE products SET product_weight_g = 0") == "reversible_side_effect"
     assert classify_reversibility("fix_sql", "DELETE FROM orders WHERE order_id IN (1,2)") == "reversible"
+    assert classify_reversibility("fix_sql", "DELETE FROM payments") == "irreversible"  # 无 WHERE 全表删 → 不可逆
     assert classify_reversibility("fix_sql", "INSERT INTO orders SELECT * FROM orders") == "reversible"
     assert classify_reversibility("ticket", "") == "irreversible"
 
