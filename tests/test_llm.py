@@ -54,6 +54,49 @@ def test_llm_adapter_uses_real_usage_when_present():
     assert adapter.cost_ledger.total_tokens == 105
 
 
+def test_llm_adapter_computes_cost_from_client_price():
+    """成本 = token / 1_000_000 × 客户端报价（元/百万 token）；未报价的客户端记 0。"""
+    class PricedClient:
+        price_per_million_tokens = 27.0
+
+        def chat(self, messages, tools=None, tool_choice=None, response_format=None):
+            return {"content": "ok", "tool_calls": [], "usage": {"total_tokens": 1_000_000}}
+
+    adapter = LLMAdapter(PricedClient())
+    adapter("hello")
+    assert adapter.cost_ledger.total_tokens == 1_000_000
+    assert adapter.cost_ledger.total_cost == pytest.approx(27.0)
+
+
+def test_llm_adapter_cost_zero_when_client_unpriced():
+    class UnpricedClient:
+        def chat(self, messages, tools=None, tool_choice=None, response_format=None):
+            return {"content": "ok", "tool_calls": [], "usage": {"total_tokens": 1_000_000}}
+
+    adapter = LLMAdapter(UnpricedClient())
+    adapter("hello")
+    assert adapter.cost_ledger.total_cost == 0.0
+
+
+def test_llm_adapter_emits_cost_on_span():
+    from dataquality_agent.observability.tracing import Tracer
+
+    class PricedClient:
+        price_per_million_tokens = 27.0
+
+        def chat(self, messages, tools=None, tool_choice=None, response_format=None):
+            return {"content": "ok", "tool_calls": [], "usage": {"total_tokens": 500_000}}
+
+    tracer = Tracer()
+    adapter = LLMAdapter(PricedClient(), tracer=tracer)
+    adapter("hi")
+    assert tracer.spans[0].cost == pytest.approx(13.5)
+
+
+def test_deepseek_client_default_price():
+    assert DeepSeekClient().price_per_million_tokens == 27.0
+
+
 def test_llm_adapter_emits_trace():
     from dataquality_agent.observability.tracing import Tracer
 

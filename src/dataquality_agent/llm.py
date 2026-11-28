@@ -55,9 +55,13 @@ class LLMAdapter:
                     continue  # 重试
                 self.cost_ledger.llm_calls += 1
                 tokens = _count_tokens(messages, resp)
+                # 成本 = token × 客户端报价（元/百万 token）；客户端不报价（如测试桩）记 0
+                price = getattr(self.client, "price_per_million_tokens", 0.0)
+                cost = tokens / 1_000_000.0 * price
                 self.cost_ledger.total_tokens += tokens
+                self.cost_ledger.total_cost += cost
                 if span is not None:
-                    self.tracer.end_span(span, output=str(resp), tokens=tokens)
+                    self.tracer.end_span(span, output=str(resp), tokens=tokens, cost=cost)
                 return resp
             raise RuntimeError("unreachable")
         except Exception:
@@ -73,9 +77,12 @@ class DeepSeekClient:
     chat(messages, tools, tool_choice, response_format) -> {content, tool_calls, usage}
     """
 
-    def __init__(self, api_key: str | None = None, temperature: float | None = None):
+    def __init__(self, api_key: str | None = None, temperature: float | None = None,
+                 price_per_million_tokens: float = 27.0):
         self.api_key = api_key or os.environ.get("DEEPSEEK_API_KEY")
         self.temperature = temperature  # None=用 API 默认；eval 传 0 保证可复现
+        # 报价（元 / 百万 token）：deepseek-v4-pro 按 27 元算；LLMAdapter 据此记成本
+        self.price_per_million_tokens = price_per_million_tokens
 
     def chat(self, messages: list[dict], tools=None, tool_choice=None,
              response_format=None) -> dict:
