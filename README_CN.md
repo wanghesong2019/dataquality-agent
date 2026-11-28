@@ -17,11 +17,11 @@
 
 ---
 
-一个开箱即用的开源**数据质量 Agent**，把传统的「规则 + 人工」数据治理升级为一条 **LLM-Agent 流水线**：断言 → 诊断 → 整改 → 人工审批 → 报告。
+一个开箱即用的开源**数据质量 Agent**，把传统的「规则 + 人工」数据治理升级为一条 **LLM-Agent 流水线**：断言 → 诊断 → 整改 → 人工审批 → 复检 → 报告。
 
 > **文档**: [wanghesong2019.github.io/dataquality-agent](https://wanghesong2019.github.io/dataquality-agent/) · **路线图**: [ROADMAP.md](ROADMAP.md)
 
-> **定位**：运行时**只提案、不执行**——Agent 生成整改方案，高危修复需经人工审批，方案有效性在**离线**验证（在克隆数仓上应用方案并复检，得到整改成功率）。它从不直接改动你的生产数仓。
+> **定位**：**下推插件**——通过唯一的只读 `WarehouseAdapter` 接口读取每一个数仓（SQL 推到源引擎执行，不把数据拷出来）。运行时**先提案、再在沙箱里验证**：整改方案按**可回滚性**分级（`可回滚` / `可回滚·有副作用` / `不可逆`），高危与不可逆修复需人工审批，方案有效性在**隔离克隆库**上复检（应用方案 → 重跑检测 → 标 `resolved`）。它从不直接改动你的生产数仓。
 
 ## 演示
 
@@ -43,7 +43,7 @@
 ├  Core library  dataquality_agent  (pip install / import)
 │    Detectors (L0 rules · L1 statistical · L2 semantic)      ← pluggable
 │    Thin attribution (deterministic evidence assembly + one LLM call)
-│    Remediation (Executor + Critic) · HITL approval · Report
+│    Remediation (Executor + Critic) · HITL approval · Re-check (sandbox) · Report
 │        │  all reads go through one interface
 │        ▼
 │    WarehouseAdapter  (connect · read-only query · metadata)
@@ -86,8 +86,9 @@ dqagent run --dir ./demo
 - **声明式 L0 断言** —— 用 YAML 声明 `unique` / `not_null` / `null_rate` / `value_range` / `referential` 检查，框架把它们编译成带证据的检测器（`dqagent detect --assertions`）。
 - **数仓连接器** —— `DuckDBAdapter`（参考实现）+ `PostgresAdapter`（psycopg3）；内核通过唯一的 `WarehouseAdapter` 接口读取每一个数仓。
 - **薄归因** —— 一个确定性步骤组装证据包（异常证据 + 血缘 + schema + 相似案例），再由一次 LLM 调用转成根因诊断。
-- **整改 + HITL** —— Executor + Critic 生成按风险分级的修复方案；高危修复需人工审批（只提案、不执行）。
+- **整改 + HITL + 复检** —— Executor + Critic 生成按**可回滚性**分级的修复方案（`可回滚` / `可回滚·有副作用` / `不可逆`）；高危与不可逆修复需人工审批；每条方案都在隔离**沙箱**里复检（应用 → 重跑检测 → 标 `resolved`）。Agent 从不改动生产。
 - **只读 SQL 护栏** —— 每条 Agent SQL 都经过 `SafeSQL`（仅 SELECT、表白名单、行数上限）。
+- **现场可交互 dashboard** —— `dqagent serve` 起一个七拍 dashboard（血缘 DAG · 检测 · 归因 · 整改 · 审批 · 复检 · 可观测账单）。
 - **评估框架** —— 量化检测 F1 / 归因准确率 / 整改成功率（可逆 vs 数据丢失分开）/ 端到端 / 成本-耗时。
 
 ## 评测
@@ -104,7 +105,7 @@ dqagent run --dir ./demo
 
 检测 F1 为 **1.0**（确定性；同一注入 ground-truth 作为 CI 门禁）。薄 Agent 是*实测*选择，不是风格偏好——见[设计哲学](https://wanghesong2019.github.io/dataquality-agent/docs/philosophy)。一点说明：以上是基准数据，不是普适承诺。
 
-本地跑无 LLM 确定性门禁：`pytest -q`（240 个测试）——在随附样本数据上，用注入 ground-truth 验证检测。
+本地跑无 LLM 确定性门禁：`pytest -q`（299 个测试）——在随附样本数据上，用注入 ground-truth 验证检测。
 
 ## 项目结构
 
@@ -112,7 +113,7 @@ dqagent run --dir ./demo
 src/dataquality_agent/
 ├── adapters/        # WarehouseAdapter 协议 + DuckDBAdapter + PostgresAdapter
 ├── detection/       # Detector 协议 + registry，L0/L1/L2 + 声明式目录
-├── agents/          # inspect、thin diagnose、remediate、hitl、report
+├── agents/          # inspect、thin diagnose、remediate、hitl、recheck、report
 ├── eval/            # 指标、judge、harness、trajectory
 ├── api/             # FastAPI 应用，PatrolRuntime + RunStore，wiring
 ├── data/            # 数仓构建、血缘、注入器、样本

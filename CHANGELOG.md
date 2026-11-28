@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+Position DQAgent as a **pushdown plugin** (in-warehouse) and land the **reversibility-graded remediation + sandbox re-check** that closes the "propose → approve → verify" loop. Adds a live dashboard and a narrative observability bill.
+
+### Added
+
+- `Remediation.reversibility` — deterministic rollback-ability grade (`reversible` / `reversible_side_effect` / `irreversible`), the boundary for auto-fix vs human gate. Classified by rule (DROP/ALTER→irreversible, UPDATE→side-effect, DELETE+WHERE→reversible, bare DELETE→irreversible).
+- `RecheckResult` + `agents/recheck.py` — a `recheck` graph node after `approve` that applies approved `fix_sql` in an isolated **sandbox** (`sandbox_fn(tables)` closure, demo = DuckDB clone) and re-runs detection to mark each anomaly `resolved`. The seam reserves partial extraction / Iceberg-snapshot for production.
+- 7-beat dashboard (`dqagent serve`): layered lineage DAG, inject-report, per-step narrative headers, an observability bill (per-step time/token/cost), and a clickable Chinese patrol report.
+- LLM cost pricing: `DeepSeekClient.price_per_million_tokens` (27 ¥/M); `LLMAdapter.chat` now populates `CostLedger.total_cost` and per-LLM-span `cost` (previously always 0).
+
+### Changed
+
+- `build_graph` now takes a `recheck` node; flow is `inspect → diagnose → remediate → approve → recheck → report`.
+- `build_report_prompt` / report fallback produce a Chinese summary (was English).
+
+### Notes (honest boundaries)
+
+- The re-check re-runs the same detectors (`run_detection`) — a "weak re-check" (proves the fix silences the detector, not that the data is independently correct). The stronger "independent logical check" is still ROADMAP guardrail #7.
+- Phase 1 does **not** auto-execute fixes on production; `reversibility` only annotates, `recheck` only verifies in the sandbox. Auto-execute (with snapshot rollback) is phase 2, gated on a real lakehouse.
+
 ## [0.3.0] - 2026-11-21
 
 Land the first real warehouse connector and the declarative L0 assertion catalog — "everything is an assertion" moves from a runtime structure to a configuration-time declaration.

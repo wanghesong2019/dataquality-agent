@@ -17,11 +17,11 @@
 
 ---
 
-An open-source, out-of-the-box **data quality agent** that upgrades traditional rule-and-manual data governance into an **LLM-agent pipeline**: assert → diagnose → remediate → human approval → report.
+An open-source, out-of-the-box **data quality agent** that upgrades traditional rule-and-manual data governance into an **LLM-agent pipeline**: assert → diagnose → remediate → human approval → re-check → report.
 
 > **Documentation**: [wanghesong2019.github.io/dataquality-agent](https://wanghesong2019.github.io/dataquality-agent/) · **Roadmap**: [ROADMAP.md](ROADMAP.md)
 
-> **Positioning**: at runtime, it **proposes, never executes** — the agent generates remediation plans, high-risk fixes go through human approval, and plan effectiveness is verified **offline** (apply the plan on a cloned warehouse and re-check to get a remediation success rate). It never mutates your production warehouse directly.
+> **Positioning**: a **pushdown plugin** that reads every warehouse through one read-only `WarehouseAdapter` interface (SQL pushed to the source engine, not copied out). At runtime it **proposes, then verifies in a sandbox** — remediation plans are graded by **rollback-ability** (`reversible` / `reversible_side_effect` / `irreversible`), high-risk and irreversible fixes go through human approval, and plan effectiveness is re-checked **offline** (apply the plan on an isolated clone and re-run detection). It never mutates your production warehouse directly.
 
 ## Demo
 
@@ -43,7 +43,7 @@ Traditional data-quality tools (Great Expectations, Soda, Deequ, Griffin) **dete
 ├  Core library  dataquality_agent  (pip install / import)
 │    Detectors (L0 rules · L1 statistical · L2 semantic)      ← pluggable
 │    Thin attribution (deterministic evidence assembly + one LLM call)
-│    Remediation (Executor + Critic) · HITL approval · Report
+│    Remediation (Executor + Critic) · HITL approval · Re-check (sandbox) · Report
 │        │  all reads go through one interface
 │        ▼
 │    WarehouseAdapter  (connect · read-only query · metadata)
@@ -86,8 +86,9 @@ dqagent run --dir ./demo
 - **Declarative L0 assertions** — declare `unique` / `not_null` / `null_rate` / `value_range` / `referential` checks in YAML; the framework compiles them into evidence-carrying detectors (`dqagent detect --assertions`).
 - **Warehouse connectors** — `DuckDBAdapter` (reference) + `PostgresAdapter` (psycopg3); the kernel reads every warehouse through the one `WarehouseAdapter` interface.
 - **Thin attribution** — a deterministic step assembles an evidence package (anomaly evidence + lineage + schema + similar cases), then a single LLM call turns it into a root-cause diagnosis.
-- **Remediation + HITL** — Executor + Critic generate risk-graded fixes; high-risk fixes require human approval (`only-propose, never-execute`).
+- **Remediation + HITL + re-check** — Executor + Critic generate risk-graded fixes graded by **rollback-ability** (`reversible` / `reversible_side_effect` / `irreversible`); high-risk and irreversible fixes require human approval; every fix is re-checked in an isolated **sandbox** (apply → re-run detection → mark `resolved`). The agent never mutates production.
 - **Read-only SQL guard** — every agent SQL goes through `SafeSQL` (SELECT-only, table whitelist, row cap).
+- **Live dashboard** — `dqagent serve` serves a 7-beat interactive dashboard (lineage DAG · detect · attribute · remediate · approve · re-check · observability bill).
 - **Evaluation harness** — quantified detection F1 / attribution accuracy / remediation success (reversible vs data-loss split) / end-to-end / cost-latency.
 
 ## Evaluation
@@ -104,7 +105,7 @@ On the bundled Olist benchmark (21 injected anomalies, `deepseek-chat` at temper
 
 Detection F1 is **1.0** (deterministic; the same injector ground-truth gates CI). The thin agent is a *measured* choice, not a stylistic one — see [the philosophy](https://wanghesong2019.github.io/dataquality-agent/docs/philosophy). One caveat: these are benchmark numbers, not a universal claim.
 
-Run the deterministic no-LLM gate locally: `pytest -q` (240 tests) — it runs the injector's ground-truth against detection on the bundled sample data.
+Run the deterministic no-LLM gate locally: `pytest -q` (299 tests) — it runs the injector's ground-truth against detection on the bundled sample data.
 
 ## Project structure
 
@@ -112,7 +113,7 @@ Run the deterministic no-LLM gate locally: `pytest -q` (240 tests) — it runs t
 src/dataquality_agent/
 ├── adapters/        # WarehouseAdapter protocol + DuckDBAdapter + PostgresAdapter
 ├── detection/       # Detector protocol + registry, L0/L1/L2 + declarative catalog
-├── agents/          # inspect, thin diagnose, remediate, hitl, report
+├── agents/          # inspect, thin diagnose, remediate, hitl, recheck, report
 ├── eval/            # metrics, judge, harness, trajectory
 ├── api/             # FastAPI app, PatrolRuntime + RunStore, wiring
 ├── data/            # warehouse builder, lineage, injector, sample

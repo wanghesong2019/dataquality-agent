@@ -277,7 +277,7 @@
 - 两个前提：① build_graph 传 checkpointer ② 两次 invoke 用同一个 `thread_id`。
 
 **本项目怎么答**：
-> 我的审批节点用 `interrupt({"pending": [...]})` 把高危整改清单吐给前端，人工在前端点 approve/reject，后端 `Command(resume=decision)` 恢复（`agents/hitl.py:46`、`api/runtime.py:44`）。关键设计：**只有高危方案才进审批**（`Remediation.requires_approval`，`models.py:37`），低危直接走报告——减少打断。**Checkpointer（已修复）**：已从 `MemorySaver` 换成 `SqliteSaver`（`api/wiring.py`），审批状态落盘 SQLite、跨进程重启不丢；更高并发/多实例再换 Postgres。
+> 我的审批节点用 `interrupt({"pending": [...]})` 把高危整改清单吐给前端，人工在前端点 approve/reject，后端 `Command(resume=decision)` 恢复（`agents/hitl.py:46`、`api/runtime.py:44`）。关键设计：**只有高危方案才进审批**（`Remediation.requires_approval`，`models.py:37`），低危直接走复检——减少打断。**审批之后不是直接出报告，而是进 `recheck` 节点**（`agents/recheck.py`）：把 approved 的 fix_sql 在隔离克隆库上应用、重跑检测、标每条异常 `resolved`——把"批了之后呢"闭环补上（`graph.py` 边 `approve → recheck → report`）。**Checkpointer（已修复）**：已从 `MemorySaver` 换成 `SqliteSaver`（`api/wiring.py`），审批状态落盘 SQLite、跨进程重启不丢；更高并发/多实例再换 Postgres。
 
 **来源**：LangGraph 官方文档（HITL / Interrupts）+ CSDN《LangGraph 1.2 持久化与人工审核》。
 
@@ -302,7 +302,23 @@
 > **输出校验（第四层防线）**：整改 Agent 的 Executor+Critic 循环就是活例子——方案生成后先过**确定性规则闸门**（`_rule_check`：SQL 写操作缺 WHERE、引用不存在的表、高危漏标 risk_level，`agents/remediate.py:91`），能硬判定的错误不花 LLM；规则通过再交 **LLM Critic** 判语义（action_type 归类对不对、建议是否真能修根因、risk_level 判得准不准，`agents/remediate.py:107`）。不合格带反馈打回重写、超 3 轮强制 high 转人工（`agents/remediate.py:147`）——这就是"生成完不是结束，规则/第二模型再校验一道"。
 > **诚实边界**：`matched_cases`（命中的案例 ID）目前还是模型自述、代码没回填，所以"没查案例却谎称命中"拦不住——这是我明确知道、下一步要像 evidence_chain 一样回填的洞。
 
-**来源**：llm-master agent_hallucination_control_interview + agent-interview hallucination + 阿里云《幻觉检测与线上监控》。
+### 展开精讲：自动修复 vs 人工门禁的边界——按「可回滚性」划
+
+**高频追问**：
+- Q：JD 要「无人值守、自动修复」，但你「只提案、高危人工审批」——哪些能自动、哪些必须留人工？边界怎么划？凭什么保证自动那部分不出事故？
+
+**一句话定调**：自动化的边界**不取决于「能不能修」，取决于「修错了能不能安全回滚」**——而「能不能安全回滚」由底层表格式（Iceberg 快照 / 事务）物理保证，不是拍脑袋。
+
+| 可回滚性 | 是什么 | 执行策略 |
+|---|---|---|
+| `reversible`（可回滚低副作用：分区重算、去重 `DELETE...WHERE`） | 幂等、可重跑 | 沙箱验证通过后自动执行 |
+| `reversible_side_effect`（有副作用但可回滚：维表 `UPDATE`） | 可回滚但动了生产 | 自动执行 + 快照自动回滚 |
+| `irreversible`（不可逆：`DROP/TRUNCATE/ALTER`、数据丢失 ticket） | 删表/改 schema/原始值已毁 | 永远人工审批 |
+
+**本项目怎么答**：
+> 我给整改加了一个与 `risk_level` 正交的维度 `reversibility`（`models.py`），用**确定性规则**判定、不靠 LLM 猜：`DROP/TRUNCATE/ALTER`→不可逆、`UPDATE`→有副作用可回滚、`DELETE...WHERE`→可回滚、**裸 `DELETE`（无 WHERE 全表删）→不可逆**（fail-closed，`agents/remediate.py:classify_reversibility`）。一期只标注分级 + **沙箱复检**（`recheck` 节点在隔离克隆库执行 fix_sql、重跑检测标 `resolved`，`agents/recheck.py`）；**自动执行是二期**——接入真实湖仓后按这张表执行：可回滚的自动、不可逆的永远人工。诚实讲，当前还停在「提案 + 沙箱验证」、没真在生产上自动执行，但「可回滚性」这条边界已经把「无人值守 + 安全底线」的落地方案讲清了：保证自动部分不出事故，靠的是底层快照回滚能力，不是对 LLM 的信心。
+
+**来源**：本项目架构决策（非题库）；对应「自动修复 vs 人工门禁」「安全底线」考点。
 
 ---
 

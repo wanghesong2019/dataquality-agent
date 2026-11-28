@@ -26,7 +26,7 @@ This is a *planning basis*, not a contract. It is anchored to [the philosophy](h
 |---|---|---|---|
 | `WarehouseAdapter` | the evidence interface | DuckDB · Postgres | StarRocks / … |
 | `Detector` | the assertion | declarative L0 (YAML) · L1/L2 | declarative L1 → L2 |
-| `RemediationPolicy` | the remediation assertion | Executor + Critic | richer fix policies / risk taxonomy |
+| `RemediationPolicy` | the remediation assertion | Executor + Critic + reversibility grade + sandbox re-check | auto-fix by rollback tier (Iceberg snapshot) |
 | `CaseStore` / RAG | reuse of evidence | retriever + rerank | memory governance (provenance + validity) |
 
 ## Milestones
@@ -38,6 +38,7 @@ This is a *planning basis*, not a contract. It is anchored to [the philosophy](h
 - **v0.2.0** — the philosophy landed: `Evidence` becomes a structured first-class object; attribution is thinned to a single evidence-consuming LLM call. *Axiom 2: evidence stops being prose and becomes data.*
 - **v0.2.1** — measured, not asserted: token blowup fixed, eval flakiness fixed; thin agent 1.000 attribution / ~85k tokens beats the supervisor 0.750 / ~228k. *P7: the thin agent is shipped because it was measured to win, not because it is fashionable.*
 - **v0.3.0** — `PostgresAdapter` (first real warehouse) + declarative L0 assertion catalog (YAML → `Detector`). *Axiom 1: the declaration half of an assertion is extracted from code into data; Axiom 2: the evidence interface reaches a real warehouse.*
+- **v0.3.1** — reversibility-graded remediation + sandbox re-check + live dashboard. `Remediation.reversibility` (rollback-ability boundary for auto vs manual), `recheck` node (apply approved fix_sql in an isolated sandbox → re-run detection → `resolved`), 7-beat dashboard, narrative observability bill, ¥ cost. *Axiom 3: the "propose → approve → verify" loop closes; positioning sharpened to a pushdown plugin. Note the re-check is the **weak form** (re-runs the detector) — guardrail #7's independent check stays open.*
 
 ### Planned (ordered by the philosophy)
 
@@ -67,9 +68,9 @@ These are the [anti-patterns](https://wanghesong2019.github.io/dataquality-agent
 2. No SQL dialect translation layer — dialect differences stay inside each detector's reference implementation.
 3. No agents-for-the-sake-of-agents — decompose only with evidence that it pays.
 4. No blanket metadata preload — the adapter answers on demand (P3).
-5. No "fix claimed without re-check" — remediation is verified offline on a cloned warehouse.
+5. No "fix claimed without re-check" — remediation is verified offline on a cloned warehouse. ✅ *shipped: the `recheck` node applies the fix in an isolated sandbox and re-runs detection.*
 6. No memory-as-RAG — a case store must carry provenance and a validity period.
-7. No re-check that re-runs the failing logic — remediation is verified offline against an *independently constructed* logical check, not by re-running the detector that flagged it. Re-deriving with the same JOIN/aggregation proves execution-consistency, not correctness.
+7. No re-check that re-runs the failing logic — remediation is verified offline against an *independently constructed* logical check, not by re-running the detector that flagged it. Re-deriving with the same JOIN/aggregation proves execution-consistency, not correctness. ⚠️ *current `recheck` is the weak form (re-runs `run_detection`, the same detectors); the independent logical check is still open.*
 
 ## How this evolves
 
