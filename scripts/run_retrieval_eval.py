@@ -35,7 +35,7 @@ def main() -> None:
     print(f"MRR：{report['mrr']:.3f}")
     print("逐条（query -> 检索到的 top3 -> 期望）：")
     for q in queries:
-        ids = [r["id"] for r in retriever.search(q["query"], k=3)]
+        ids = [r.id for r in retriever.search(q["query"], k=3)]
         hit = "OK " if q["relevant"] in ids else "MISS"
         print(f"  [{hit}] {q['query']!r} -> {ids}  (期望 {q['relevant']})")
 

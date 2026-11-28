@@ -1,4 +1,6 @@
-from dataquality_agent.eval.retrieval import evaluate_retrieval, mrr, recall_at_k
+from dataquality_agent.eval.retrieval import (
+    evaluate_retrieval, hit_at_k, mrr, ood_fpr, precision_at_k, recall_at_k,
+)
 from dataquality_agent.rag.tokenizer import tokenize
 
 
@@ -35,3 +37,14 @@ def test_evaluate_retrieval_aggregates():
     report = evaluate_retrieval(FakeRetriever(), [{"query": "q", "relevant": "a"}], k=3)
     assert report["recall_at_k"] == 1.0
     assert report["mrr"] == 1.0
+
+
+def test_hit_and_precision_at_k():
+    assert hit_at_k(["a", "b", "c"], {"c"}, 3) == 1.0
+    assert precision_at_k(["a", "b", "c"], {"c"}, 3) == 1 / 3
+
+
+def test_ood_fpr():
+    # ood_fpr(retrieved_per_query) = 返回非空命中的 OOD query 占比
+    assert ood_fpr([["a"], []]) == 0.5
+    assert ood_fpr([[], []]) == 0.0

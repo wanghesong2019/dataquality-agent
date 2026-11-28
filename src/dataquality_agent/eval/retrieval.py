@@ -16,6 +16,26 @@ def mrr(retrieved_ids: list[str], relevant_ids: set[str]) -> float:
     return 0.0
 
 
+def hit_at_k(retrieved_ids: list[str], relevant_ids: set[str], k: int) -> float:
+    """Hit@K：真相关是否进入 top-K（噪声下更严格的召回，0/1）。"""
+    return 1.0 if set(retrieved_ids[:k]) & relevant_ids else 0.0
+
+
+def precision_at_k(retrieved_ids: list[str], relevant_ids: set[str], k: int) -> float:
+    """Precision@K：top-K 里真相关占比（直接测「噪声有没有顶掉真相关」）。"""
+    top = retrieved_ids[:k]
+    if not top:
+        return 0.0
+    return len(set(top) & relevant_ids) / len(top)
+
+
+def ood_fpr(retrieved_per_query: list[list[str]]) -> float:
+    """OOD 误召回率：返回非空命中的 OOD query 占比（理想为 0 = 全部拒识）。"""
+    if not retrieved_per_query:
+        return 0.0
+    return sum(1 for r in retrieved_per_query if r) / len(retrieved_per_query)
+
+
 def _rid(r) -> str:
     """从检索命中（CaseHit 或 dict）取出 id，兼容两种返回类型。"""
     return r.id if hasattr(r, "id") else r["id"]
