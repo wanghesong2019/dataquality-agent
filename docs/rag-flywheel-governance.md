@@ -121,6 +121,8 @@ STL/MSTL 季节性分解、BOCPD 结构突变检测、两级自适应阈值、CU
 ## 5. 生产化演进方向（只记不做）
 
 > 本节是「如果这是 7×24 流式生产监控，我会怎么扩展」的认知清单，**不在本次落地**。目的是：面试被问「季节性 / 慢漂移 / 飞轮会不会学坏」时，能答出正确方向。
+>
+> **2026-11-28 更新（四层防噪一期落地）**：`docs/superpowers/specs/2026-11-28-casestore-four-layer-design.md` 已一期落地检索侧——本节 #7「检索精排」被「prefilter 硬过滤 + 结构化 CaseQuery + candidate_ids 掩码 + min_raw_sim 拒识」覆盖（`llm_rerank` 仍待接线，但方向已被四层取代）；#3 provenance 三态对应四层「层1 验证准入」接口、#4 effective-number 对应「层4 效用加权」接口，一期均**只留接口未实做**；变量掩码 `mask_tokens` 已实现待接线。
 
 1. **季节性**：volume 监测改 `STL(residual, robust=True)`（日粒度 period=7），只在残差上检测；计数数据先 log 变换；结构突变接 BOCPD，不靠 STL。依据：dqt `stl_residual_zscore`。
 2. **慢漂移 / 沸水煮青蛙**：两级架构——L0 规则是非自适应锚点，门控 L1 自适应阈值；自适应只治快异常、保守更新 + 每次变更留痕 + 幅度封顶，绝不吞慢漂移证据。依据：Boiling Frog Threshold、盲点悖论。

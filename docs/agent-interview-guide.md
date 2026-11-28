@@ -257,6 +257,7 @@
 **本项目怎么答**：
 > 归因的"相似案例检索"是 dense（语义）+ BM25（关键词）两路召回、RRF 融合（`rag/retriever.py:25` 的 `search` 和 `:53` 的 `_rrf`，k=60）。Embedding 是可插拔的：配了 `EMBEDDING_BASE_URL` 走 OpenAI 兼容的 BGE-M3，否则词袋 fallback（`rag/embedder.py:63`）。
 > **RAG 深度（已做）**：BM25 现在是**标准的**（IDF + k1/b 长度归一化，`rag/retriever.py` 的 `_bm25`），`llm_rerank`（`rag/rerank.py`，LLM 精排，Cross-Encoder 的 LLM 版）**已实现待接线**（当前案例库小、top-3 收益边际，`build_cases_tool` 直接 `search(k=3)`）。**案例库已回填**：`rag/cases.py` 把可注入异常沉淀成案例（含 ground-truth 根因）+ 数据飞轮回流，端到端评测 `evaluate_retrieval` 实测 **Recall@3=1.0 / MRR=0.952**（10 静态 + 21 飞轮 = 31 案例）。**中文分词已修**：`text.split()` 对中文无效（修复前 Recall@3 只有 0.3），改用字符 bigram 分词（`rag/tokenizer.py`，无词典、离线），生产再换 jieba/BGE-M3。
+> **四层防噪（2026-11-28 一期：层2+层3 已落地，层1/层4 留接口）**：面试被追问「案例几十万条怎么防表面相似噪声」时，诚实口径是——**已落地**：层2 `prefilter`（type/dynamics 硬过滤 + 血缘分级回退 `min_candidates`，`rag/prefilter.py`）+ 层3 结构化检索（`CaseQuery` 从 Anomaly 确定性构造 + probe 连续值分桶，`rag/query.py`）；检索侧 `search` 加 `candidate_ids` 布尔掩码 + `min_raw_sim` 原始 cosine 拒识（`rag/retriever.py`，OOD 不用 RRF 排名分放行）。**接口预留**：层1 `canonical_key`/`fold_cases`（`rag/canonical.py` 恒等）、层4 `case_utility`/`explains`（`rag/utility.py` 读固化 resolved/rejected 弱信号）。**变量掩码 `mask_tokens` 已实现待接线**（`rag/mask.py`，进 index/search 需传全 schema）。噪声鲁棒性评测 `scripts/run_noise_robustness_eval.py`（10×/100×/1000× 合成噪声，Recall/Hit/Precision/OOD FPR）：四层 P@3 高于裸 BM25+dense、OOD FPR 1.0→0.0。设计见 `docs/superpowers/specs/2026-11-28-casestore-four-layer-design.md`。
 
 **来源**：llm-master rag_interview + 卡码笔记《RAG 大厂面试题汇总》+ 腾讯《为什么你的 RAG 检索不到答案》。
 
