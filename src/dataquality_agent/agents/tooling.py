@@ -47,8 +47,8 @@ def build_cases_tool(retriever, tracer=None, anomaly=None, lineage=None) -> Tool
         def _retrieve():
             if anomaly is not None:
                 q = build_query(anomaly, text=args["query"])
-                candidate_ids, _tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
-                return retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0)
+                candidate_ids, tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
+                return retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0, filtered_by=tier)
             return retriever.search(args["query"], k=3)
 
         if tracer is not None:

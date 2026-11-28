@@ -44,13 +44,15 @@ class Retriever:
                 "id": c["id"], "text": c["text"], "dense": v, "tokens": toks,
                 "type": c.get("type", ""), "root_cause": c.get("root_cause", ""),
                 "table": c.get("table", ""), "column": c.get("column"),
+                "dynamics": c.get("dynamics", ""),
             }
             for c, v, toks in zip(cases, vecs, tokenized)
         ]
 
     def search(self, query: CaseQuery | str, k: int = 3,
                candidate_ids: set[str] | None = None,
-               min_raw_sim: float = 0.0) -> list[CaseHit]:
+               min_raw_sim: float = 0.0,
+               filtered_by: str = "") -> list[CaseHit]:
         if isinstance(query, str):
             query = CaseQuery(text=query)
         q_dense = self.embedder.embed([query.text])[0]
@@ -77,6 +79,7 @@ class Retriever:
                 id=i, text=by_id[i]["text"], type=by_id[i]["type"],
                 root_cause=by_id[i]["root_cause"], table=by_id[i]["table"],
                 column=by_id[i]["column"], score=cos_by_id.get(i, 0.0),
+                filtered_by=filtered_by,
             )
             for i in ranked_ids
         ]

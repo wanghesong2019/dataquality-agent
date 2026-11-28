@@ -250,8 +250,8 @@ def assemble_evidence(anomaly: Anomaly, adapter, lineage, retriever) -> list[str
     # 4. 相似案例（层2 预过滤 + 结构化 query + 原始 cosine 拒识）
     try:
         q = build_query(anomaly)
-        candidate_ids, _tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
-        cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0)
+        candidate_ids, tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
+        cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0, filtered_by=tier)
         if cases:
             lines.append("similar cases: " + str([c.text for c in cases[:3]]))
     except Exception:

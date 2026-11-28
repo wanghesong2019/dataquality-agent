@@ -1,6 +1,8 @@
 """层2 预过滤 prefilter 的测试：type/dynamics 硬过滤 + 血缘分级回退。"""
+from dataquality_agent.rag.embedder import BagOfWordsEmbedder
 from dataquality_agent.rag.prefilter import prefilter
 from dataquality_agent.rag.query import CaseQuery
+from dataquality_agent.rag.retriever import Retriever
 
 
 class _Lin:
@@ -31,3 +33,13 @@ def test_lineage_neighbor_tier_recorded():
     q = CaseQuery(anomaly_type="duplicate", table="dwd_a", dynamics="snapshot")
     ids, tier = prefilter(cases, q, _Lin(), min_candidates=1)
     assert tier == "lineage_neighbor" and ids == {"c1"}
+
+
+def test_index_preserves_dynamics_for_prefilter():
+    """案例写入时固化的 dynamics 必须被 index 保留，否则 _case_dynamics 的固化分支不可达。"""
+    r = Retriever(BagOfWordsEmbedder(["x"]))
+    r.index([{"id": "c1", "text": "x", "type": "null_rate", "table": "t",
+              "column": "c", "root_cause": "x", "dynamics": "cliff"}])
+    q = CaseQuery(anomaly_type="null_rate", table="t", dynamics="cliff")
+    ids, _ = prefilter(r.docs, q, _Lin())
+    assert "c1" in ids  # 固化 dynamics="cliff" 应覆盖 type 默认的 snapshot

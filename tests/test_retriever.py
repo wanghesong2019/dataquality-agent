@@ -54,3 +54,9 @@ def test_search_candidate_ids_none_equals_full_and_empty_returns_none():
     empty = r.search(CaseQuery(text="orders"), k=3, candidate_ids=set())
     assert [h.id for h in full] == [h.id for h in none]
     assert empty == []
+
+
+def test_search_stamps_filtered_by():
+    hits = _retriever().search(CaseQuery(text="orders 主键重复"), k=1,
+                               candidate_ids={"a"}, filtered_by="lineage_neighbor")
+    assert hits[0].filtered_by == "lineage_neighbor"

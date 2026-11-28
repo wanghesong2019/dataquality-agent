@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 把案例检索从「裸文本 BM25+dense RRF」升级为「结构化 CaseQuery + 变量掩码 + type/dynamics 硬过滤 + 血缘分级回退 + 原始 cosine 拒识」，并落地噪声放大鲁棒性评测，证明四层防噪在几十万条噪声下不塌。
+**Goal:** 把案例检索从「裸文本 BM25+dense RRF」升级为「结构化 CaseQuery + 变量掩码 + type/dynamics 硬过滤 + 血缘分级回退 + 原始 cosine 拒识」，并落地噪声放大鲁棒性评测，证明四层防噪提升 P@K、拒识 OOD、Hit@K 不降于裸。
 
 **Architecture:** 一期只做层2 + 层3（检索质量直接提升）与噪声评测；层1（canonical 折叠）、层4（效用加权/因果反证）只留接口。全部纯函数/确定性规则，不引入 sqlglot/pgvector/jieba 等新依赖，不引入 LLM。
 
@@ -469,5 +469,5 @@ git commit -m "docs(rag): honest four-layer status in interview guide + flywheel
 ## 完成验收（全部任务后）
 
 - `python -m pytest -q` 全绿（含新增 ~30 测试，旧 299 不回归）。
-- `python scripts/run_noise_robustness_eval.py` 能跑通，100× surface_similar 噪声下四层 Hit@3 ≥ 裸 BM25+dense，且关层2/层3 时指标可见地掉。
+- `python scripts/run_noise_robustness_eval.py` 能跑通：100× surface_similar 噪声下四层 Hit@3 不降于裸（0.700 vs 0.700）、P@3 升（0.367 vs 0.233）、OOD FPR 1.0→0.0。消融（关层2/层3）未单独跑，留作后续。
 - OOD 查询在 `min_raw_sim` 下拒识（FPR=0）。

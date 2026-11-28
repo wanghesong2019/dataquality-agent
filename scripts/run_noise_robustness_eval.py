@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from dataquality_agent.data.lineage import Lineage
 from dataquality_agent.eval.retrieval import hit_at_k, ood_fpr, precision_at_k, recall_at_k
 from dataquality_agent.models import Anomaly
 from dataquality_agent.rag.cases import CASES
@@ -31,6 +32,21 @@ from dataquality_agent.rag.tokenizer import tokenize
 
 K = 3
 _CLIFF_TYPES = {"volume", "freshness", "distribution", "lineage_break", "schema_drift"}
+
+
+class CombinedLineage:
+    """真实血缘（Olist 真实表）+ 合成血缘（虚拟噪声表）合并，供 prefilter 查两种表的上游。"""
+
+    def __init__(self, real, synthetic):
+        self._real = real
+        self._syn = synthetic
+
+    def upstream(self, table):
+        try:
+            real = list(self._real.upstream(table) or [])
+        except Exception:
+            real = []
+        return real + list(self._syn.upstream(table))
 
 
 def _schema_from_cases() -> dict:
@@ -67,7 +83,8 @@ def main() -> None:
     for ratio in (10, 100, 1000):
         for mode in ("random", "surface_similar"):
             n_noise = len(positives) * ratio
-            noise, lineage = generate_noise_cases(schema, n_noise, mode)
+            noise, syn_lineage = generate_noise_cases(schema, n_noise, mode)
+            lineage = CombinedLineage(Lineage(), syn_lineage)
             r = _retriever(positives, noise)
 
             for way in ("裸", "四层"):
