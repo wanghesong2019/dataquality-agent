@@ -26,7 +26,7 @@
     return r.json();
   }
 
-  const state = { runId: null, patrol: null, beat: 0, busy: false, warehouse: null };
+  const state = { runId: null, patrol: null, beat: 0, busy: false, warehouse: null, lastInject: null };
 
   function setStatus(text, cls) {
     $('status').className = 'status' + (cls ? ' ' + cls : '');
@@ -94,9 +94,31 @@
       </div>`;
     }
     const edgeCount = (w.edges || []).length;
+    const injectPanel = state.lastInject && state.lastInject.faults
+      ? renderInjectReport(state.lastInject.faults) : '';
     return `<h2 class="section-title">数仓全景</h2>
       <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS 有向血缘，同层同色；${edgeCount} 条边，异常表标红点。</p>
+      ${injectPanel}
       <div class="dag-wrap"><div class="dag" id="dag"><svg class="dag-svg" id="dag-svg"></svg>${cols}</div></div>`;
+  }
+
+  const TYPE_CN = {
+    duplicate: '主键重复', join_fanout: 'JOIN 膨胀', orphan: '孤儿外键',
+    null_rate: '空值率', value_range: '值域异常',
+  };
+
+  function renderInjectReport(faults) {
+    const rows = faults.map((f) => `<tr>
+      <td><span class="badge">${esc(TYPE_CN[f.type] || f.type)}</span></td>
+      <td class="mono">${esc(f.table)}</td>
+      <td class="mono">${Number(f.rows).toLocaleString()}</td>
+      <td>${esc(f.desc)}</td>
+    </tr>`).join('');
+    return `<div class="panel inject-panel">
+      <div class="panel-head">注入报告 · ${faults.length} 类故障</div>
+      <div class="panel-body"><table class="cost-table">
+        <tr><th>类型</th><th>表</th><th>行数</th><th>说明</th></tr>${rows}</table></div>
+    </div>`;
   }
 
   function anomalyTables() {
@@ -303,6 +325,7 @@
     try {
       await api('/demo/reset', { method: 'POST' });
       state.patrol = null;
+      state.lastInject = null;
       await loadWarehouse();
       setStatus('已重置（干净）', 'completed');
     } catch (e) {
@@ -316,10 +339,13 @@
     setBusy(true);
     setStatus('注入中…', 'running');
     try {
+      await api('/demo/reset', { method: 'POST' });   // 先重置再注入：幂等，连续点不产生双份
       const r = await api('/demo/inject', { method: 'POST' });
+      state.lastInject = r;
       state.patrol = null;
       await loadWarehouse();
-      setStatus('已注入 ' + (r.injected != null ? r.injected + ' 条故障' : '故障'), 'completed');
+      const n = r.faults ? r.faults.length : r.injected;
+      setStatus('已注入 ' + n + ' 类故障', 'completed');
     } catch (e) {
       setStatus('注入失败', 'error');
     } finally {

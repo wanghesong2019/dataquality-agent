@@ -315,6 +315,10 @@ body {
   padding: 0.3rem 0;
 }
 
+/* 注入报告面板：注入动作的可见结果，信号青左缘强调 */
+.inject-panel { border-left: 3px solid var(--accent); }
+.inject-panel .panel-head { color: var(--accent); }
+
 /* ---------- 检测漏斗 ---------- */
 .funnel {
   display: flex;
