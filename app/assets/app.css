@@ -521,6 +521,38 @@ body {
 }
 .obs-bar-fill { height: 100%; background: var(--accent); }
 
+/* 巡检报告：可点击展开的最终结论卡 */
+.report-card {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  margin-bottom: 1rem;
+}
+.report-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+}
+.report-title { font-weight: 600; }
+.report-meta { color: var(--muted); font-size: 0.85rem; }
+.report-head .chev { margin-left: auto; color: var(--muted); }
+.report-body {
+  border-top: 1px solid var(--line);
+  padding: 0.9rem 1rem;
+  display: none;
+}
+.report-card.open .report-body { display: block; }
+.report-summary { margin: 0 0 0.6rem; }
+.report-stats {
+  display: flex;
+  gap: 1.4rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 /* ---------- 空态 / 错误 ---------- */
 .empty {
   padding: 2.5rem 1rem;

@@ -311,6 +311,30 @@
     return v;
   }
 
+  // 巡检报告（报告 Agent 的最终结论）：可点击展开
+  function renderReport() {
+    const report = (state.patrol && state.patrol.state && state.patrol.state.report) || null;
+    if (!report) {
+      return '<div class="panel"><div class="panel-body obs-note">巡检报告：审批通过后由报告 Agent 生成。</div></div>';
+    }
+    const n = report.anomaly_count || 0;
+    const m = report.remediation_count || 0;
+    const c = (state.patrol.cost && state.patrol.cost.total_cost) || 0;
+    return `<div class="report-card" onclick="this.classList.toggle('open')">
+      <div class="report-head">
+        <span class="report-title">巡检报告</span>
+        <span class="report-meta">${n} 条异常 · ${m} 条整改</span>
+        <span class="chev">▾</span>
+      </div>
+      <div class="report-body">
+        <p class="report-summary">${esc(report.summary || '')}</p>
+        <div class="report-stats">
+          <span>异常 ${n}</span><span>整改 ${m}</span><span>成本 ¥${Number(c).toFixed(4)}</span>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderObservability() {
     if (!state.patrol) {
       return '<h2 class="section-title">可观测</h2><div class="empty">尚无巡检数据。</div>';
@@ -321,13 +345,24 @@
     const totalCost = cost.total_cost || 0;
     const llmCalls = cost.llm_calls || 0;
 
-    const steps = trace.map((root) => ({
-      label: STEP_NAMES[root.name] || root.name.replace(/^node:/, ''),
-      note: STEP_NOTES[root.name] || '',
-      duration: root.duration || 0,
-      tokens: subtreeSum(root, (s) => s.tokens || 0),
-      cost: subtreeSum(root, (s) => s.cost || 0),
-    }));
+    // 按步骤名聚合：approve 节点 interrupt + resume 各产一个 root span，合并成一行「审批」
+    const steps = [];
+    const byName = {};
+    for (const root of trace) {
+      let s = byName[root.name];
+      if (!s) {
+        s = {
+          label: STEP_NAMES[root.name] || root.name.replace(/^node:/, ''),
+          note: STEP_NOTES[root.name] || '',
+          duration: 0, tokens: 0, cost: 0,
+        };
+        byName[root.name] = s;
+        steps.push(s);
+      }
+      s.duration += root.duration || 0;
+      s.tokens += subtreeSum(root, (x) => x.tokens || 0);
+      s.cost += subtreeSum(root, (x) => x.cost || 0);
+    }
     const totalDur = steps.reduce((s, x) => s + x.duration, 0);
     const maxTokens = steps.reduce((m, x) => Math.max(m, x.tokens), 1);
 
@@ -342,6 +377,7 @@
       </tr>`).join('');
 
     return `<h2 class="section-title">可观测</h2>
+      ${renderReport()}
       ${narrative(`本次巡检 <span class="narrative-num">${llmCalls}</span> 次 LLM 调用 · <span class="narrative-num">${totalTokens.toLocaleString()}</span> token · <span class="narrative-num">¥${Number(totalCost).toFixed(4)}</span>`,
         '钱只花在归因/整改/报告的 LLM 调用；检测是确定性规则、审批是人工，都不花 token。')}
       <div class="big-costs">
