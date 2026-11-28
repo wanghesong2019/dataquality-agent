@@ -76,13 +76,14 @@
     const rowsByTable = {};
     (w.tables || []).forEach((t) => { rowsByTable[t.name] = t.rows; });
     const anom = anomalyTables();
+    const injected = injectedTables();
 
     let cols = '';
     for (const [key, label] of layerOrder) {
       const tables = (w.layers && w.layers[key]) || [];
       const nodes = tables.map((t) => {
         const rows = rowsByTable[t];
-        const hit = anom.has(t) ? ' dag-node--anomaly' : '';
+        const hit = (anom.has(t) || injected.has(t)) ? ' dag-node--anomaly' : '';
         return `<div class="dag-node${hit}" data-table="${esc(t)}">
           <span class="dag-node-name">${esc(t)}</span>
           ${rows != null ? `<span class="dag-node-rows">${Number(rows).toLocaleString()}</span>` : ''}
@@ -97,7 +98,7 @@
     const injectPanel = state.lastInject && state.lastInject.faults
       ? renderInjectReport(state.lastInject.faults) : '';
     return `<h2 class="section-title">数仓全景</h2>
-      <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS 有向血缘，同层同色；${edgeCount} 条边，异常表标红点。</p>
+      <p class="section-sub">五层 ODS→DWD→DIM→DWS→ADS 有向血缘，同层同色；${edgeCount} 条边，异常/注入表标红点。</p>
       ${injectPanel}
       <div class="dag-wrap"><div class="dag" id="dag"><svg class="dag-svg" id="dag-svg"></svg>${cols}</div></div>`;
   }
@@ -125,6 +126,12 @@
     const anoms = patrolState('anomalies');
     if (!anoms || !anoms.length) return new Set();
     return new Set(anoms.map((a) => a.table).filter(Boolean));
+  }
+
+  function injectedTables() {
+    const faults = state.lastInject && state.lastInject.faults;
+    if (!faults || !faults.length) return new Set();
+    return new Set(faults.map((f) => f.table).filter(Boolean));
   }
 
   // 节点渲染完后读 getBoundingClientRect 相对容器坐标，画上游→下游贝塞尔边
