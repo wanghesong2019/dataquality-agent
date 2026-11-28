@@ -90,7 +90,8 @@ def _build_cases() -> list[dict]:
     若未来出现同 id（如人工回灌），仍按飞轮版本覆盖。
     """
     static = [
-        {"id": f"{typ}_{table}", "text": f"{table} {column} {desc}，根因{category}，整改{remedy}"}
+        {"id": f"{typ}_{table}", "text": f"{table} {column} {desc}，根因{category}，整改{remedy}",
+         "type": typ, "table": table, "column": column, "root_cause": category}
         for typ, table, column, desc, category, remedy in INJECTION_CASES
     ]
     merged = {c["id"]: c for c in static}

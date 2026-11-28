@@ -7,6 +7,8 @@
 `build_diagnose_tools` 保留，把 4 个工具合一（兼容单图版 diagnose）。
 """
 from dataquality_agent.prompts import Tool
+from dataquality_agent.rag.prefilter import prefilter
+from dataquality_agent.rag.query import build_query
 from dataquality_agent.tools.sql import SafeSQL
 
 
@@ -33,16 +35,27 @@ def build_sql_tool(adapter, sql_whitelist=None) -> Tool:
                 func=lambda args: str(safe_sql.run(args["sql"])))
 
 
-def build_cases_tool(retriever, tracer=None) -> Tool:
-    """cases 工具：在历史案例库检索相似案例；命中 ID 累积在 tool.matched_case_ids（防模型自述幻觉）。"""
+def build_cases_tool(retriever, tracer=None, anomaly=None, lineage=None) -> Tool:
+    """cases 工具：在历史案例库检索相似案例；命中 ID 累积在 tool.matched_case_ids（防模型自述幻觉）。
+
+    anomaly 传入时，用 build_query(anomaly) 构造结构化 CaseQuery 走完整链路（prefilter 硬过滤
+    + candidate_ids 掩码 + 原始 cosine 拒识）；未传时退化为裸 str（兼容让 LLM 自由写 query 的路径）。
+    """
     matched_case_ids: list[str] = []
 
     def cases_func(args: dict) -> str:
+        def _retrieve():
+            if anomaly is not None:
+                q = build_query(anomaly, text=args["query"])
+                candidate_ids, _tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
+                return retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0)
+            return retriever.search(args["query"], k=3)
+
         if tracer is not None:
             with tracer.span("retrieve", input=args["query"]):
-                results = retriever.search(args["query"], k=3)
+                results = _retrieve()
         else:
-            results = retriever.search(args["query"], k=3)
+            results = _retrieve()
         for r in results:
             if r.id not in matched_case_ids:
                 matched_case_ids.append(r.id)
@@ -79,6 +92,6 @@ def build_diagnose_tools(adapter, lineage, retriever, sql_whitelist=None, tracer
     return [
         build_schema_tool(adapter),
         build_lineage_tool(lineage),
-        build_cases_tool(retriever, tracer),
+        build_cases_tool(retriever, tracer, lineage=lineage),
         build_sql_tool(adapter, sql_whitelist),
     ]

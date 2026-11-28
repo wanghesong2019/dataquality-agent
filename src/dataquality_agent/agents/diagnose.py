@@ -76,6 +76,8 @@ import json
 
 from dataquality_agent.models import Anomaly, Diagnosis, Evidence
 from dataquality_agent.observability.tracing import trace_step
+from dataquality_agent.rag.prefilter import prefilter
+from dataquality_agent.rag.query import build_query
 from dataquality_agent.prompts import (
     DIAGNOSE_SYSTEM_PROMPT,
     SUBMIT_DIAGNOSIS_SCHEMA,
@@ -245,12 +247,13 @@ def assemble_evidence(anomaly: Anomaly, adapter, lineage, retriever) -> list[str
     except Exception:
         lines.append("schema: unavailable")
 
-    # 4. 相似案例
+    # 4. 相似案例（层2 预过滤 + 结构化 query + 原始 cosine 拒识）
     try:
-        query = f"{anomaly.type} {anomaly.table} {anomaly.column or ''}".strip()
-        cases = retriever.search(query, k=3)
+        q = build_query(anomaly)
+        candidate_ids, _tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
+        cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0)
         if cases:
-            lines.append("similar cases: " + str(cases[:3]))
+            lines.append("similar cases: " + str([c.text for c in cases[:3]]))
     except Exception:
         lines.append("similar cases: unavailable")
 
