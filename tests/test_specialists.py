@@ -3,6 +3,7 @@ import json
 
 from dataquality_agent.agents.specialists import make_cases_agent, make_lineage_agent, make_sql_agent
 from dataquality_agent.models import Anomaly
+from dataquality_agent.rag.query import CaseHit
 
 
 class FakeLineage:
@@ -12,7 +13,7 @@ class FakeLineage:
 
 class FakeRetriever:
     def search(self, query, k=3):
-        return [{"id": "orphan_items", "text": "孤儿外键"}]
+        return [CaseHit(id="orphan_items", text="孤儿外键")]
 
 
 class FakeAdapter:

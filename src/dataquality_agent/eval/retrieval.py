@@ -16,6 +16,11 @@ def mrr(retrieved_ids: list[str], relevant_ids: set[str]) -> float:
     return 0.0
 
 
+def _rid(r) -> str:
+    """从检索命中（CaseHit 或 dict）取出 id，兼容两种返回类型。"""
+    return r.id if hasattr(r, "id") else r["id"]
+
+
 def evaluate_retrieval(retriever, queries, k: int = 3) -> dict:
     """端到端检索评测：对每条 query 跑 retriever.search，算 Recall@K / MRR，报平均。
 
@@ -24,7 +29,7 @@ def evaluate_retrieval(retriever, queries, k: int = 3) -> dict:
     """
     recalls, mrrs = [], []
     for q in queries:
-        ids = [r["id"] for r in retriever.search(q["query"], k=k)]
+        ids = [_rid(r) for r in retriever.search(q["query"], k=k)]
         rel = {q["relevant"]}
         recalls.append(recall_at_k(ids, rel, k))
         mrrs.append(mrr(ids, rel))

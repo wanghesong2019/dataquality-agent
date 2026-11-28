@@ -17,17 +17,17 @@ def make_retriever():
 
 def test_retrieve_matching_case():
     top = make_retriever().search("订单 主键 重复", k=1)
-    assert top[0]["id"] == "c1"
+    assert top[0].id == "c1"
 
 
 def test_retrieve_distribution_case():
     top = make_retriever().search("支付 方式 漂移", k=1)
-    assert top[0]["id"] == "c2"
+    assert top[0].id == "c2"
 
 
 def test_retrieve_null_case():
     top = make_retriever().search("交付 空值", k=1)
-    assert top[0]["id"] == "c3"
+    assert top[0].id == "c3"
 
 
 def test_openai_embedder_calls_embeddings_endpoint(monkeypatch):

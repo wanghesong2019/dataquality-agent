@@ -44,8 +44,8 @@ def build_cases_tool(retriever, tracer=None) -> Tool:
         else:
             results = retriever.search(args["query"], k=3)
         for r in results:
-            if r["id"] not in matched_case_ids:
-                matched_case_ids.append(r["id"])
+            if r.id not in matched_case_ids:
+                matched_case_ids.append(r.id)
         return str(results)
 
     cases_tool = Tool(name="cases", description="Retrieve similar anomaly cases from the historical case store (returns case root cause + remediation)",

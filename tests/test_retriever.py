@@ -1,13 +1,23 @@
-"""Retriever.search 门禁：返回可读案例（id+text），不泄漏内部 dense 向量/tokens。
-
-dense 向量是 scoring 内部状态，若随 search 结果泄漏，assemble_evidence 会 str() 出
-~70k 字符的浮点向量塞进每个 prompt，撑爆 token（实测 thin 诊断 ~3.3 万 token/call）。
-"""
+"""Retriever 门禁：search 返回 CaseHit（可读字段），不泄漏内部 dense 向量/tokens；
+并测 candidate_ids 布尔掩码 + min_raw_sim 原始 cosine 拒识。"""
 from dataquality_agent.rag.embedder import BagOfWordsEmbedder
+from dataquality_agent.rag.query import CaseQuery
 from dataquality_agent.rag.retriever import Retriever
+
+VOCAB = ["orders", "主键", "重复", "价格", "负值", "完全", "无关", "的", "新", "故障"]
+
+
+def _retriever() -> Retriever:
+    r = Retriever(BagOfWordsEmbedder(VOCAB))
+    r.index([
+        {"id": "a", "text": "orders 主键重复", "type": "duplicate", "table": "orders", "column": "order_id", "root_cause": "脏数据注入"},
+        {"id": "b", "text": "orders 价格负值", "type": "value_range", "table": "orders", "column": "price", "root_cause": "脏数据注入"},
+    ])
+    return r
 
 
 def test_search_returns_readable_cases_only():
+    """search 返回 CaseHit，结构上不含 dense/tokens → 不会泄漏内部向量。"""
     ret = Retriever(BagOfWordsEmbedder(["orders", "主键", "重复"]))
     ret.index([
         {"id": "duplicate_orders", "text": "orders 主键重复"},
@@ -16,4 +26,31 @@ def test_search_returns_readable_cases_only():
     results = ret.search("orders 主键重复", k=2)
     assert results, "应命中案例"
     for r in results:
-        assert set(r.keys()) == {"id", "text"}, f"泄漏内部字段：{set(r.keys())}"
+        assert not hasattr(r, "dense") and not hasattr(r, "tokens"), "泄漏内部向量/tokens"
+        assert r.id and r.text
+
+
+def test_search_candidate_ids_masks():
+    hits = _retriever().search(CaseQuery(text="orders 主键重复"), k=3, candidate_ids={"a"})
+    assert [h.id for h in hits] == ["a"]
+
+
+def test_search_min_raw_sim_rejects_ood():
+    r = Retriever(BagOfWordsEmbedder(VOCAB))
+    r.index([{"id": "a", "text": "orders 主键重复", "type": "duplicate", "table": "orders", "column": "order_id", "root_cause": "脏数据注入"}])
+    hits = r.search(CaseQuery(text="完全无关的新故障"), k=3, min_raw_sim=0.45)
+    assert hits == []  # 原始余弦太低 → 拒识，而非用 RRF 排名分放行
+
+
+def test_search_returns_casehit_fields():
+    hits = _retriever().search(CaseQuery(text="orders 主键重复"), k=1)
+    assert hits[0].type == "duplicate" and hits[0].table == "orders"
+
+
+def test_search_candidate_ids_none_equals_full_and_empty_returns_none():
+    r = _retriever()
+    full = r.search(CaseQuery(text="orders"), k=3)
+    none = r.search(CaseQuery(text="orders"), k=3, candidate_ids=None)
+    empty = r.search(CaseQuery(text="orders"), k=3, candidate_ids=set())
+    assert [h.id for h in full] == [h.id for h in none]
+    assert empty == []

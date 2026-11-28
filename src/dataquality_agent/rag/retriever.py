@@ -1,7 +1,18 @@
-"""混合检索（dense 向量 + BM25 稀疏）→ RRF 融合。"""
+"""混合检索（dense 向量 + BM25 稀疏）→ RRF 融合，返回 CaseHit。
+
+search 的升级点（四层防噪的检索侧）：
+1. 结构化 query：接受 CaseQuery（含 type/table/dynamics/probe_features），也兼容裸 str（包成
+   CaseQuery(text=...)）——cases 专职 Agent 的 LLM 仍写自由文本。
+2. candidate_ids 布尔掩码：prefilter 先砍出候选集，这里只对候选集内的 docs 算 cosine/BM25，
+   查询期不重编码/不重建 BM25（dense 向量与 BM25 词频在 index() 时已缓存好）。
+3. min_raw_sim 拒识（OOD 兜底）：先算原始 dense cosine，若最大余弦 < min_raw_sim 直接返回空，
+   触发零样本第一性原理诊断。**不能用 RRF 排名分做阈值**——RRF 是纯排名融合，第 1 名分数恒定，
+   与原始相似度量级无关，拿它拒识会让 OOD 永远放行。
+"""
 import math
 
 from dataquality_agent.rag.embedder import Embedder
+from dataquality_agent.rag.query import CaseHit, CaseQuery
 from dataquality_agent.rag.tokenizer import tokenize
 
 
@@ -18,7 +29,8 @@ class Retriever:
         self._avgdl: float = 0.0       # 平均文档长度（BM25 长度归一化用）
 
     def index(self, cases: list[dict]) -> None:
-        """cases: [{id, text}]。建索引时顺带算 document frequency 和平均文档长度（BM25 需要）。"""
+        """cases: [{id, text, type?, root_cause?, table?, column?}]。建索引时顺带缓存 dense 向量、
+        BM25 词频，以及 type/root_cause/table/column 元数据（search 返回 CaseHit 用）。"""
         texts = [c["text"] for c in cases]
         vecs = self.embedder.embed(texts)
         tokenized = [tokenize(c["text"]) for c in cases]
@@ -27,19 +39,47 @@ class Retriever:
             for t in set(toks):
                 self._df[t] = self._df.get(t, 0) + 1
         self._avgdl = (sum(len(t) for t in tokenized) / len(tokenized)) if tokenized else 0.0
-        for c, v, toks in zip(cases, vecs, tokenized):
-            self.docs.append({"id": c["id"], "text": c["text"], "dense": v, "tokens": toks})
+        self.docs = [
+            {
+                "id": c["id"], "text": c["text"], "dense": v, "tokens": toks,
+                "type": c.get("type", ""), "root_cause": c.get("root_cause", ""),
+                "table": c.get("table", ""), "column": c.get("column"),
+            }
+            for c, v, toks in zip(cases, vecs, tokenized)
+        ]
 
-    def search(self, query: str, k: int = 3) -> list[dict]:
-        q_dense = self.embedder.embed([query])[0]
-        q_tokens = tokenize(query)
-        dense = [(d["id"], self._cosine(q_dense, d["dense"])) for d in self.docs]
-        sparse = [(d["id"], self._bm25(q_tokens, d["tokens"])) for d in self.docs]
+    def search(self, query: CaseQuery | str, k: int = 3,
+               candidate_ids: set[str] | None = None,
+               min_raw_sim: float = 0.0) -> list[CaseHit]:
+        if isinstance(query, str):
+            query = CaseQuery(text=query)
+        q_dense = self.embedder.embed([query.text])[0]
+        q_tokens = tokenize(query.text)
+
+        # candidate_ids 布尔掩码：只对候选集内的 docs 算分（查询期不重编码）
+        docs = self.docs if candidate_ids is None else [d for d in self.docs if d["id"] in candidate_ids]
+        if not docs:
+            return []
+
+        # 原始 dense cosine（OOD 拒识用）：先于 RRF，阈值校验原始相似度量级
+        raw_cos = [self._cosine(q_dense, d["dense"]) for d in docs]
+        if max(raw_cos) < min_raw_sim:
+            return []
+
+        dense = [(d["id"], c) for d, c in zip(docs, raw_cos)]
+        sparse = [(d["id"], self._bm25(q_tokens, d["tokens"])) for d in docs]
         ranked_ids = self._rrf(dense, sparse, k)
-        by_id = {d["id"]: d for d in self.docs}
-        # 只回可读字段（id+text）；dense 向量/tokens 是 scoring 内部状态，泄漏会把整包浮点向量
-        # str() 进 prompt、撑爆 token（判断皆有据 ≠ 把向量塞给模型）。
-        return [{"id": by_id[i]["id"], "text": by_id[i]["text"]} for i in ranked_ids]
+
+        by_id = {d["id"]: d for d in docs}
+        cos_by_id = dict(dense)  # score 存原始 dense cosine（语义可解释 [0,1]，RRF 只用于排序）
+        return [
+            CaseHit(
+                id=i, text=by_id[i]["text"], type=by_id[i]["type"],
+                root_cause=by_id[i]["root_cause"], table=by_id[i]["table"],
+                column=by_id[i]["column"], score=cos_by_id.get(i, 0.0),
+            )
+            for i in ranked_ids
+        ]
 
     @staticmethod
     def _cosine(a: list[float], b: list[float]) -> float:
