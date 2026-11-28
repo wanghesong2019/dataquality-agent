@@ -159,13 +159,36 @@ def test_demo_reset_and_inject_endpoints():
 
     def _inject():
         calls.append("inject")
-        return 5
+        return {"injected": 5, "faults": [{"type": "duplicate", "table": "orders", "rows": 3, "desc": "d"}]}
 
     demo = DemoController(reset_fn=_reset, inject_fn=_inject)
     client = TestClient(create_app(PatrolRuntime(_mock_graph()), demo=demo))
     assert client.post("/demo/reset").json() == {"status": "reset"}
-    assert client.post("/demo/inject").json() == {"status": "injected", "injected": 5}
+    assert client.post("/demo/inject").json() == {
+        "status": "injected",
+        "injected": 5,
+        "faults": [{"type": "duplicate", "table": "orders", "rows": 3, "desc": "d"}],
+    }
     assert calls == ["reset", "inject"]
+
+
+def test_fault_summary_resolves_table():
+    """orphan 用 child_table、普通类型用 table；rows=n、desc 透传。"""
+    from dataquality_agent.api.demo import fault_summary
+    orphan = {"type": "orphan", "child_table": "order_items", "parent_table": "products",
+              "parent_pk": "product_id", "child_fk": "product_id", "n": 20, "desc": "d"}
+    assert fault_summary(orphan) == {"type": "orphan", "table": "order_items", "rows": 20, "desc": "d"}
+    fanout = {"type": "join_fanout", "table": "sellers", "key_cols": ["seller_id"], "n": 2, "desc": "d"}
+    assert fault_summary(fanout) == {"type": "join_fanout", "table": "sellers", "rows": 2, "desc": "d"}
+
+
+def test_demo_specs_have_desc_and_summarize():
+    """5 类 DEMO_SPECS 每条都有 desc，且 fault_summary 产出 {type,table,rows,desc}。"""
+    from dataquality_agent.api.demo import DEMO_SPECS, fault_summary
+    assert len(DEMO_SPECS) == 5
+    for s in DEMO_SPECS:
+        assert "desc" in s
+        assert set(fault_summary(s)) == {"type", "table", "rows", "desc"}
 
 
 def _wait_status(client, run_id, target, timeout=5.0):

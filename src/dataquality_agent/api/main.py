@@ -60,8 +60,7 @@ def create_app(runtime: PatrolRuntime, static_dir: str | None = None, demo=None,
 
         @app.post("/demo/inject")
         def demo_inject():
-            n = demo.inject_fn()
-            return {"status": "injected", "injected": n}
+            return {"status": "injected", **demo.inject_fn()}
 
     if static_dir:
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")

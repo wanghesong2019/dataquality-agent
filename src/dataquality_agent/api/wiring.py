@@ -12,7 +12,7 @@ from dataquality_agent.agents.hitl import make_approve_node
 from dataquality_agent.agents.inspect import make_inspect_node
 from dataquality_agent.agents.remediate import make_remediate_node
 from dataquality_agent.agents.report import make_report_node
-from dataquality_agent.api.demo import DEMO_SPECS, DemoController
+from dataquality_agent.api.demo import DEMO_SPECS, DemoController, fault_summary
 from dataquality_agent.api.runtime import PatrolRuntime, RunStore
 from dataquality_agent.config import Settings
 from dataquality_agent.data.injector import Injector
@@ -71,9 +71,9 @@ def build_demo_runtime(settings: Settings | None = None):
     def _reset() -> None:
         warehouse.build()  # 复用同一 warehouse 连接，重建干净数仓（覆盖注入的故障）
 
-    def _inject() -> int:
+    def _inject() -> dict:
         gt = injector.run(conn, DEMO_SPECS)  # 复用同一 conn，现场注入 5 类故障
-        return len(gt.injections)
+        return {"injected": len(gt.injections), "faults": [fault_summary(s) for s in DEMO_SPECS]}
 
     demo = DemoController(reset_fn=_reset, inject_fn=_inject)
     return runtime, demo, wh
