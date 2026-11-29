@@ -116,3 +116,26 @@ def test_thin_diagnose_degrades_on_llm_error():
                                          evidence=Evidence(query="SELECT 1", actual="x"))]})
     assert len(result["diagnoses"]) == 1
     assert result["diagnoses"][0].root_cause_category == "unknown"
+
+
+def test_assemble_evidence_abstains_on_no_type_match():
+    """无同 anomaly_type 案例时，assemble_evidence 输出诚实拒识标记（区别于 OOD 相似度拒识）。"""
+    from dataquality_agent.agents.diagnose import assemble_evidence
+    from dataquality_agent.rag.embedder import BagOfWordsEmbedder
+    from dataquality_agent.rag.retriever import Retriever
+
+    class _Lin:
+        def upstream(self, t):
+            return []
+
+    class _Adapter:
+        def describe_table(self, t):
+            return None
+
+    ret = Retriever(BagOfWordsEmbedder(["x"]))
+    ret.index([{"id": "c1", "text": "x", "type": "duplicate", "table": "orders",
+                "column": "c", "root_cause": "r"}])
+
+    a = Anomaly(type="orphan", table="orders", column="c", layer="l0")  # 库中无 orphan 案例
+    lines = assemble_evidence(a, _Adapter(), _Lin(), ret)
+    assert any("abstained" in l and "no matching anomaly_type" in l for l in lines)

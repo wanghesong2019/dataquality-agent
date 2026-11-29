@@ -82,3 +82,24 @@ def test_casehit_text_is_unmasked():
               "table": "orders", "column": "order_id"}])
     hits = r.search(CaseQuery(text="orders.order_id 主键重复"), k=1)
     assert hits[0].text == "orders.order_id 主键重复"  # 原文，不是 target_table...
+
+
+def test_index_fold_collapses():
+    """index(fold=True 默认) 折叠同签名近重复案例，verified_count 累计。"""
+    r = Retriever(BagOfWordsEmbedder(["x"]))
+    r.index([
+        {"id": "a1", "text": "x", "type": "null_rate", "table": "orders", "column": "c", "root_cause": "r"},
+        {"id": "a2", "text": "y", "type": "null_rate", "table": "orders", "column": "c", "root_cause": "r"},
+    ])
+    assert len(r.docs) == 1
+    assert r.docs[0]["verified_count"] == 2
+
+
+def test_index_fold_false_keeps_all():
+    """fold=False 保留全部（消融实验对比「有/无层1」用）。"""
+    r = Retriever(BagOfWordsEmbedder(["x"]))
+    r.index([
+        {"id": "a1", "text": "x", "type": "null_rate", "table": "orders", "column": "c", "root_cause": "r"},
+        {"id": "a2", "text": "y", "type": "null_rate", "table": "orders", "column": "c", "root_cause": "r"},
+    ], fold=False)
+    assert len(r.docs) == 2

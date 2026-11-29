@@ -78,6 +78,7 @@ from dataquality_agent.models import Anomaly, Diagnosis, Evidence
 from dataquality_agent.observability.tracing import trace_step
 from dataquality_agent.rag.prefilter import prefilter
 from dataquality_agent.rag.query import build_query
+from dataquality_agent.rag.utility import rerank
 from dataquality_agent.prompts import (
     DIAGNOSE_SYSTEM_PROMPT,
     SUBMIT_DIAGNOSIS_SCHEMA,
@@ -247,13 +248,18 @@ def assemble_evidence(anomaly: Anomaly, adapter, lineage, retriever) -> list[str
     except Exception:
         lines.append("schema: unavailable")
 
-    # 4. 相似案例（层2 预过滤 + 结构化 query + 原始 cosine 拒识）
+    # 4. 相似案例（层2 预过滤 + 结构化 query + 原始 cosine 拒识 + 层4 重排）
     try:
         q = build_query(anomaly)
         candidate_ids, tier = prefilter(retriever.docs, q, lineage, min_candidates=3)
-        cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0, filtered_by=tier)
-        if cases:
-            lines.append("similar cases: " + str([c.text for c in cases[:3]]))
+        if tier == "no_type_match":
+            # 无同类先例 → 诚实拒识（与 OOD 相似度不足区分），走零样本归因
+            lines.append("similar cases: abstained (no matching anomaly_type)")
+        else:
+            cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0, filtered_by=tier)
+            cases = rerank(cases, q, lineage)
+            if cases:
+                lines.append("similar cases: " + str([c.text for c in cases[:3]]))
     except Exception:
         lines.append("similar cases: unavailable")
 

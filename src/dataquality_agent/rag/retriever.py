@@ -17,6 +17,7 @@ search 的升级点（四层防噪的检索侧）：
 """
 import math
 
+from dataquality_agent.rag.canonical import fold_cases
 from dataquality_agent.rag.embedder import Embedder
 from dataquality_agent.rag.mask import mask_tokens
 from dataquality_agent.rag.query import CaseHit, CaseQuery
@@ -44,12 +45,17 @@ class Retriever:
         return mask_tokens(text, self.mask_schema.get("tables", set()),
                            self.mask_schema.get("columns", set()), target_column=target_column)
 
-    def index(self, cases: list[dict]) -> None:
+    def index(self, cases: list[dict], fold: bool = True) -> None:
         """cases: [{id, text, type?, root_cause?, table?, column?}]。建索引时顺带缓存 embedder 向量、
         BM25 词频，以及 type/root_cause/table/column 元数据（search 返回 CaseHit 用）。
 
+        fold=True（默认）先做层1 折叠（近重复案例归并 + verified_count）；消融实验对比
+        「有/无层1」或 DiagDBench 等无结构化字段语料时显式传 fold=False。
+
         掩码（若配 mask_schema）只作用于「算向量/词频」的副本，doc.text 仍存原文（CaseHit 返原文）。
         """
+        if fold:
+            cases = fold_cases(cases)
         masked = [self._mask(c["text"]) for c in cases]
         vecs = self.embedder.embed(masked)
         tokenized = [tokenize(t) for t in masked]
