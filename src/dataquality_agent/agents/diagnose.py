@@ -86,6 +86,9 @@ from dataquality_agent.prompts import (
     build_diagnose_prompt,
 )
 
+# 层4 重排的候选窗口：search 需返回 > 最终 top-3 的候选，rerank 才可能把 rank4+ 的高效用案例提上来。
+_CANDIDATE_WINDOW = 10
+
 
 def _run_tool(tool, args: dict, tracer=None) -> str:
     """执行一个工具调用，异常也返回字符串（不打断循环）；有 tracer 时埋一个 tool span。"""
@@ -256,7 +259,8 @@ def assemble_evidence(anomaly: Anomaly, adapter, lineage, retriever) -> list[str
             # 无同类先例 → 诚实拒识（与 OOD 相似度不足区分），走零样本归因
             lines.append("similar cases: abstained (no matching anomaly_type)")
         else:
-            cases = retriever.search(q, k=3, candidate_ids=candidate_ids, min_raw_sim=0.0, filtered_by=tier)
+            cases = retriever.search(q, k=_CANDIDATE_WINDOW, candidate_ids=candidate_ids,
+                                     min_raw_sim=0.0, filtered_by=tier)
             cases = rerank(cases, q, lineage)
             if cases:
                 lines.append("similar cases: " + str([c.text for c in cases[:3]]))

@@ -9,6 +9,15 @@ def test_normalize_table_strips_date():
     assert normalize_table("orders") == "orders"
 
 
+def test_normalize_table_year_and_month_partitions():
+    """年份/年月分区归 <DATE>，短数字后缀归 <RUN>，日期+运行后缀整体归 <DATE>。"""
+    assert normalize_table("ods_2024") == "ods_<DATE>"        # 年份分区，不是运行批次
+    assert normalize_table("fact_202401") == "fact_<DATE>"    # 年月分区
+    assert normalize_table("orders_42") == "orders_<RUN>"     # 短序号/运行批次
+    assert normalize_table("orders_0") == "orders_<RUN>"
+    assert normalize_table("dwd_orders_20261129_0") == "dwd_orders_<DATE>"  # 日期+运行后缀
+
+
 def test_fold_collapses_same_signature():
     """同签名（含规范化表名）的近重复案例折叠成 1 条，verified_count 累计。"""
     cases = [
@@ -53,6 +62,11 @@ def test_case_utility_reads_baked_fields():
 def test_case_utility_counts_verified():
     """verified_count（层1 折叠频次）进效用分：复现越多的案例效用越高。"""
     assert case_utility({"verified_count": 5}) > case_utility({"verified_count": 0})
+
+
+def test_case_utility_nonnegative_verified_count():
+    """负 verified_count（脏数据）不 crash，防御 max(0, ...)。"""
+    assert case_utility({"verified_count": -1}) == 0.0
 
 
 class _Lin:

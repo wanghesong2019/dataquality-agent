@@ -139,3 +139,31 @@ def test_assemble_evidence_abstains_on_no_type_match():
     a = Anomaly(type="orphan", table="orders", column="c", layer="l0")  # 库中无 orphan 案例
     lines = assemble_evidence(a, _Adapter(), _Lin(), ret)
     assert any("abstained" in l and "no matching anomaly_type" in l for l in lines)
+
+
+def test_assemble_evidence_requests_candidate_window():
+    """search 的候选窗口必须 > 最终 top-3，否则层4 rerank 无法把 rank4+ 的高效用案例提上来。"""
+    from dataquality_agent.agents.diagnose import assemble_evidence
+
+    class _Lin:
+        def upstream(self, t):
+            return []
+
+    class _Adapter:
+        def describe_table(self, t):
+            return None
+
+    class _Rec:
+        def __init__(self):
+            self.docs = [{"id": "c1", "text": "x", "type": "duplicate", "table": "orders",
+                          "column": "c", "root_cause": "r"}]
+            self.k_used = None
+
+        def search(self, q, k=3, candidate_ids=None, min_raw_sim=0.0, filtered_by=""):
+            self.k_used = k
+            return []
+
+    rec = _Rec()
+    a = Anomaly(type="duplicate", table="orders", column="c", layer="l0")
+    assemble_evidence(a, _Adapter(), _Lin(), rec)
+    assert rec.k_used > 3

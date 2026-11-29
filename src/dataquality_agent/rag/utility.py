@@ -30,7 +30,7 @@ def case_utility(case) -> float:
     u = 0.0
     if _get(case, "verified_resolved", False):
         u += 0.2
-    u += 0.1 * math.log(1 + (_get(case, "verified_count", 0) or 0))
+    u += 0.1 * math.log(1 + max(0, _get(case, "verified_count", 0) or 0))
     if (_get(case, "rejected_count", 0) or 0) > 0:
         u -= 0.2
     return u

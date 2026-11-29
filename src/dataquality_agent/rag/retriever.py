@@ -141,13 +141,13 @@ class Retriever:
             score += idf * (tf * (self.bm25_k1 + 1.0)) / denom
         return score
 
-    def _rrf(self, dense, sparse, k: int) -> list[str]:
+    def _rrf(self, emb, sparse, k: int) -> list[str]:
         # Reciprocal Rank Fusion：score = Σ 1/(k + rank)
-        dense_sorted = [i for i, _ in sorted(dense, key=lambda x: -x[1])]
+        emb_sorted = [i for i, _ in sorted(emb, key=lambda x: -x[1])]
         sparse_sorted = [i for i, _ in sorted(sparse, key=lambda x: -x[1])]
-        dr = {i: r + 1 for r, i in enumerate(dense_sorted)}
+        er = {i: r + 1 for r, i in enumerate(emb_sorted)}
         sr = {i: r + 1 for r, i in enumerate(sparse_sorted)}
         fused = {}
-        for i in set(dr) | set(sr):
-            fused[i] = 1.0 / (self.rrf_k + dr.get(i, 10 ** 6)) + 1.0 / (self.rrf_k + sr.get(i, 10 ** 6))
+        for i in set(er) | set(sr):
+            fused[i] = 1.0 / (self.rrf_k + er.get(i, 10 ** 6)) + 1.0 / (self.rrf_k + sr.get(i, 10 ** 6))
         return sorted(fused, key=fused.get, reverse=True)[:k]

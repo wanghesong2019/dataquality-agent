@@ -13,15 +13,21 @@ Top-K 全占满、挤掉其他有参考价值的同类先例。折叠后同构�
 """
 import re
 
-_DATE_DASH_RE = re.compile(r"_\d{4}_\d{2}_\d{2}$")
-_DATE_COMPACT_RE = re.compile(r"_\d{8}$")
-_RUN_RE = re.compile(r"_\d+$")
+_DATE_DASH_RE = re.compile(r"_(\d{4}_\d{2}_\d{2})(?:_\d{1,2})?$")
+_DATE_NUM_RE = re.compile(r"_(\d{8}|\d{6}|\d{4})(?:_\d{1,2})?$")
+_RUN_RE = re.compile(r"_\d{1,2}$")
 
 
 def normalize_table(table: str) -> str:
-    """把日期/运行批次后缀归一成占位符：orders_20261129 → orders_<DATE>，dwd_orders_0 → dwd_orders_<RUN>。"""
+    """把日期/运行批次后缀归一成占位符。
+
+    - 日期（含可选运行批次）：orders_20261129 / orders_2026_11_29 / fact_202401(年月) / ods_2024(年) → *_<DATE>
+    - 纯运行批次：orders_0 / orders_42 → *_<RUN>
+
+    注：4 位数字后缀默认判为年份分区（数仓表名里 4 位后缀绝大多数是年份，4 位运行批次号极罕见）。
+    """
     table = _DATE_DASH_RE.sub("_<DATE>", table)
-    table = _DATE_COMPACT_RE.sub("_<DATE>", table)
+    table = _DATE_NUM_RE.sub("_<DATE>", table)
     table = _RUN_RE.sub("_<RUN>", table)
     return table
 
