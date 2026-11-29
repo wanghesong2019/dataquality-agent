@@ -26,7 +26,7 @@ def test_search_returns_readable_cases_only():
     results = ret.search("orders 主键重复", k=2)
     assert results, "应命中案例"
     for r in results:
-        assert not hasattr(r, "dense") and not hasattr(r, "tokens"), "泄漏内部向量/tokens"
+        assert not hasattr(r, "dense") and not hasattr(r, "emb") and not hasattr(r, "tokens"), "泄漏内部向量/tokens"
         assert r.id and r.text
 
 
@@ -60,3 +60,25 @@ def test_search_stamps_filtered_by():
     hits = _retriever().search(CaseQuery(text="orders 主键重复"), k=1,
                                candidate_ids={"a"}, filtered_by="lineage_neighbor")
     assert hits[0].filtered_by == "lineage_neighbor"
+
+
+def test_mask_schema_masks_index_and_query():
+    """带 mask_schema 时，表/列名被掩码成占位符，跨表同构故障对齐（层3 变量掩码接线）。"""
+    schema = {"tables": {"orders", "payments"}, "columns": {"order_id", "payment_id"}}
+    vocab = ["target_table", "target_col", "主键", "键重", "重复"]
+    r = Retriever(BagOfWordsEmbedder(vocab), mask_schema=schema)
+    r.index([{"id": "a", "text": "orders.order_id 主键重复", "type": "duplicate",
+              "table": "orders", "column": "order_id"}])
+    hits = r.search(CaseQuery(text="payments.payment_id 主键重复"), k=1)
+    assert hits and hits[0].id == "a"  # orders/payments 掩码后同为 target_table.target_col
+
+
+def test_casehit_text_is_unmasked():
+    """CaseHit.text 返回原文（未掩码），LLM 看到真实案例而非占位符。"""
+    schema = {"tables": {"orders"}, "columns": {"order_id"}}
+    vocab = ["target_table", "target_col", "主键", "键重", "重复"]
+    r = Retriever(BagOfWordsEmbedder(vocab), mask_schema=schema)
+    r.index([{"id": "a", "text": "orders.order_id 主键重复", "type": "duplicate",
+              "table": "orders", "column": "order_id"}])
+    hits = r.search(CaseQuery(text="orders.order_id 主键重复"), k=1)
+    assert hits[0].text == "orders.order_id 主键重复"  # 原文，不是 target_table...

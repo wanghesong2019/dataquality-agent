@@ -31,3 +31,11 @@ def test_build_query_from_anomaly():
     assert q.anomaly_type == "duplicate" and q.table == "orders"
     assert q.column == "order_id" and q.dynamics == "snapshot"
     assert q.probe_features.get("deviation_level") == "moderate"
+
+
+def test_build_query_text_omits_type():
+    """type 已由层2 硬过滤，不重复编码进检索文本（候选集内 type 全同、无区分度）。"""
+    a = Anomaly(type="duplicate", table="orders", column="order_id", layer="l0")
+    q = build_query(a)
+    assert "duplicate" not in q.text
+    assert "orders" in q.text and "order_id" in q.text

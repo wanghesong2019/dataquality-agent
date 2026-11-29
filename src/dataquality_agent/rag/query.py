@@ -63,14 +63,17 @@ def bucket_probe(value: float | str | None) -> str:
 def build_query(anomaly, text: str = "") -> CaseQuery:
     """从 Anomaly 确定性构造 CaseQuery（不靠 LLM）。
 
-    分桶后的 probe 特征既存进 probe_features（结构化），也拼进 text（BM25/dense 捕获）——
+    分桶后的 probe 特征既存进 probe_features（结构化），也拼进 text（BM25/embedder 捕获）——
     见 plan 的 scope ruling：一期不做 text/probe 两字段独立 RRF 多路。
+
+    注意：text 不重复编码 anomaly.type——层2 已按 type 硬过滤，候选集内 type 全同、无区分度
+    （层间边界：层2=离散硬约束，层3=软语义/连续特征）。
     """
     deviation = bucket_probe(anomaly.metric_value)
     probe: dict[str, str] = {}
     if deviation:
         probe["deviation_level"] = deviation
-    base = text or f"{anomaly.type} {anomaly.table} {anomaly.column or ''}".strip()
+    base = text or f"{anomaly.table} {anomaly.column or ''}".strip()
     if deviation:
         base = f"{base} deviation_level={deviation}"
     return CaseQuery(
