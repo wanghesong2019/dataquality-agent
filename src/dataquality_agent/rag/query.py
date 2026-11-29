@@ -27,7 +27,7 @@ class CaseQuery(BaseModel):
 
 
 class CaseHit(BaseModel):
-    """检索命中：案例可读字段 + 融合分 + 实际生效的过滤层级。"""
+    """检索命中：案例可读字段 + 融合分 + 实际生效的过滤层级 + 层4 效用字段。"""
 
     id: str
     text: str
@@ -36,7 +36,11 @@ class CaseHit(BaseModel):
     table: str = ""
     column: str | None = None
     score: float = 0.0
-    filtered_by: str = ""   # type_hard / lineage_neighbor / same_layer / global_fallback / ""
+    filtered_by: str = ""   # no_type_match / lineage_neighbor / same_layer / global_fallback / ""
+    # 层4 效用重排所需（读案例固化字段；CaseHit 携带供 rerank 用）
+    verified_count: int = 0
+    verified_resolved: bool = False
+    rejected_count: int = 0
 
 
 def bucket_probe(value: float | str | None) -> str:

@@ -64,6 +64,9 @@ class Retriever:
                 "type": c.get("type", ""), "root_cause": c.get("root_cause", ""),
                 "table": c.get("table", ""), "column": c.get("column"),
                 "dynamics": c.get("dynamics", ""),
+                "verified_count": c.get("verified_count", 0),
+                "verified_resolved": c.get("verified_resolved", False),
+                "rejected_count": c.get("rejected_count", 0),
             }
             for c, v, toks in zip(cases, vecs, tokenized)
         ]
@@ -100,6 +103,9 @@ class Retriever:
                 root_cause=by_id[i]["root_cause"], table=by_id[i]["table"],
                 column=by_id[i]["column"], score=cos_by_id.get(i, 0.0),
                 filtered_by=filtered_by,
+                verified_count=by_id[i].get("verified_count", 0),
+                verified_resolved=by_id[i].get("verified_resolved", False),
+                rejected_count=by_id[i].get("rejected_count", 0),
             )
             for i in ranked_ids
         ]
