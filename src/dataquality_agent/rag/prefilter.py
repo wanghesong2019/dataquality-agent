@@ -37,24 +37,6 @@ def _case_dynamics(case: dict) -> str:
     return "cliff" if case.get("type", "") in _CLIFF_TYPES else "snapshot"
 
 
-def _case_root_causes(case: dict) -> set[str]:
-    """案例侧根因集合：优先读 root_causes 列表（多根因），否则退化单根因 type。"""
-    rcs = case.get("root_causes")
-    if rcs:
-        return set(rcs)
-    t = case.get("type", "")
-    return {t} if t else set()
-
-
-def _query_root_causes(q) -> set[str]:
-    """查询侧根因集合：优先读 root_causes，否则退化单根因 anomaly_type。"""
-    rcs = getattr(q, "root_causes", None)
-    if rcs:
-        return set(rcs)
-    t = getattr(q, "anomaly_type", "")
-    return {t} if t else set()
-
-
 def _upstream(lineage, table: str) -> list[str]:
     try:
         return list(lineage.upstream(table) or [])
@@ -65,16 +47,15 @@ def _upstream(lineage, table: str) -> list[str]:
 def prefilter(cases, q, lineage, min_candidates=3):
     """两道硬过滤 + 血缘分级回退，返回 (candidate_ids, tier)。
 
-    tier ∈ {type_hard(空), lineage_neighbor, same_layer, global_fallback}。
+    tier ∈ {no_type_match(空), lineage_neighbor, same_layer, global_fallback}。
     """
-    # 1. type（根因集合交集）+ dynamics 硬过滤
-    q_rcs = _query_root_causes(q)
+    # 1. type（断言类型精确等价）+ dynamics 硬过滤
     hard = [
         c for c in cases
-        if (q_rcs & _case_root_causes(c)) and _case_dynamics(c) == q.dynamics
+        if c.get("type") == q.anomaly_type and _case_dynamics(c) == q.dynamics
     ]
     if not hard:
-        return set(), "type_hard"
+        return set(), "no_type_match"
 
     # 2. 血缘分级回退：① 邻域（同表 + 上游/下游）② 同层 ③ 全局
     def _neighbor(c: dict) -> bool:

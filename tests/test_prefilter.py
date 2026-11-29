@@ -45,12 +45,21 @@ def test_index_preserves_dynamics_for_prefilter():
     assert "c1" in ids  # 固化 dynamics="cliff" 应覆盖 type 默认的 snapshot
 
 
-def test_prefilter_root_cause_set_intersection():
-    """多根因：单根因 query 应命中根因集合含它的案例（集合交集，非字符串全等）。"""
+def test_prefilter_type_equality():
+    """断言类型精确等价匹配（根因集合交集已废弃）：root_causes 列表被忽略，只按 type 全等。"""
     cases = [
-        {"id": "c1", "type": "A + B", "root_causes": ["A", "B"], "table": "t1", "column": "x", "root_cause": "x"},
-        {"id": "c2", "type": "C", "root_causes": ["C"], "table": "t2", "column": "x", "root_cause": "x"},
+        {"id": "c1", "type": "A", "table": "t1", "column": "x", "root_cause": "x"},
+        {"id": "c2", "type": "A + B", "root_causes": ["A", "B"], "table": "t2", "column": "x", "root_cause": "x"},
+        {"id": "c3", "type": "C", "table": "t3", "column": "x", "root_cause": "x"},
     ]
-    q = CaseQuery(anomaly_type="A", root_causes=["A"], table="t1", dynamics="snapshot")
+    q = CaseQuery(anomaly_type="A", table="t1", dynamics="snapshot")
     ids, _ = prefilter(cases, q, _Lin())
-    assert "c1" in ids and "c2" not in ids  # A ∩ {A,B} ≠ ∅，A ∩ {C} = ∅
+    assert ids == {"c1"}  # c2 虽 root_causes 含 "A"，但 type="A + B" ≠ "A"，不命中
+
+
+def test_prefilter_no_type_match_tier():
+    """无同 type 案例时返回空，tier 标记为 no_type_match（不跨 type 文本兜底）。"""
+    cases = [{"id": "c1", "type": "duplicate", "table": "t1", "column": "x", "root_cause": "x"}]
+    q = CaseQuery(anomaly_type="orphan", table="t1", dynamics="snapshot")
+    ids, tier = prefilter(cases, q, _Lin())
+    assert ids == set() and tier == "no_type_match"

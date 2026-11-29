@@ -1,7 +1,14 @@
 """结构化 CaseQuery / CaseHit + probe 分桶 + derive_dynamics 的测试。"""
 from dataquality_agent.models import Anomaly
 from dataquality_agent.rag.prefilter import derive_dynamics
-from dataquality_agent.rag.query import bucket_probe, build_query
+from dataquality_agent.rag.query import CaseQuery, bucket_probe, build_query
+
+
+def test_casequery_has_no_root_causes_field():
+    """检索查询不得携带 root_causes（根因=不可观测的答案，属泄漏）；只允许可观测 anomaly_type。"""
+    assert "root_causes" not in CaseQuery.model_fields
+    q = CaseQuery(text="x", anomaly_type="duplicate")
+    assert q.anomaly_type == "duplicate"
 
 
 def test_bucket_probe_bins_deviation():
