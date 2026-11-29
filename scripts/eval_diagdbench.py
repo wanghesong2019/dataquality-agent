@@ -1,7 +1,8 @@
-"""DiagDBench 根因级检索评测：四层防噪 vs 裸 BM25+dense。
+"""DiagDBench 根因级检索评测（**已废弃**）。
 
-把 DiagDBench 的 5,000 条 manual 案例当案例库，每条案例轮流出 query（leave-one-out），
-「相关」= 根因集合有交集（排除自身）。对比裸检索与四层（prefilter 根因硬过滤 + candidate_ids）。
+把 root_causes（=根因=答案）喂进 prefilter 硬过滤，而相关集定义恰是根因交集 → P@K 恒 1.0，
+属循环论证。CaseQuery 现已删除 root_causes 字段（见 query.py），本脚本无法再运行。
+诚实版评测以 `scripts/eval_diagdbench_honest.py` 为准（query 只带症状文本）。
 
 用法：cd 项目根 && python3 scripts/eval_diagdbench.py [cases.json] [--max-queries N]
 """
