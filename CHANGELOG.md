@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-Position DQAgent as a **pushdown plugin** (in-warehouse) and land the **reversibility-graded remediation + sandbox re-check** that closes the "propose → approve → verify" loop. Adds a live dashboard and a narrative observability bill.
+## [0.4.0] - 2026-12-01
+
+Position DQAgent as a **pushdown plugin** (in-warehouse), land the **reversibility-graded remediation + sandbox re-check**, add the **tiered detection funnel** (L0→L1→L2 with table-level short-circuit) and the **four-layer anti-noise CaseStore retrieval**, plus a live dashboard and a narrative observability bill.
 
 ### Added
 
@@ -12,6 +14,8 @@ Position DQAgent as a **pushdown plugin** (in-warehouse) and land the **reversib
 - `RecheckResult` + `agents/recheck.py` — a `recheck` graph node after `approve` that applies approved `fix_sql` in an isolated **sandbox** (`sandbox_fn(tables)` closure, demo = DuckDB clone) and re-runs detection to mark each anomaly `resolved`. The seam reserves partial extraction / Iceberg-snapshot for production.
 - 7-beat dashboard (`dqagent serve`): layered lineage DAG, inject-report, per-step narrative headers, an observability bill (per-step time/token/cost), and a clickable Chinese patrol report.
 - LLM cost pricing: `DeepSeekClient.price_per_million_tokens` (27 ¥/M); `LLMAdapter.chat` now populates `CostLedger.total_cost` and per-LLM-span `cost` (previously always 0).
+- **Tiered detection funnel** — `run_detection` schedules L0→L1→L2 as three staged tiers (bucketed by detector-name prefix) instead of a flat loop, with table-level short-circuit: `check_table_availability` reports `table_missing` (fatal, skips all tiers) and `empty_table` (with an `allow_empty` whitelist, skips detail assertions + L2 but keeps L1 freshness/lineage); a `schema_drift` with a *removed* column marks `skip_l2_tables`; L2 runs only on a whitelist (`dwd_orders`/`dwd_order_items`) with `LIMIT 30` column-profile sampling.
+- **CaseStore four-layer anti-noise retrieval** — `rag/`: fingerprint folding (`canonical_key`, with `root_cause` in the signature so same-symptom-different-root-cause is not merged), type/dynamics prefilter + lineage-tier fallback, variable masking + probe bucketing, and causal check + utility rerank, plus a raw-cosine OOD gate (`min_raw_sim`). The query side carries only observable `anomaly_type` — never the `root_cause` (the answer) — closing the earlier label-leak circularity.
 
 ### Changed
 
@@ -22,6 +26,11 @@ Position DQAgent as a **pushdown plugin** (in-warehouse) and land the **reversib
 
 - The re-check re-runs the same detectors (`run_detection`) — a "weak re-check" (proves the fix silences the detector, not that the data is independently correct). The stronger "independent logical check" is still ROADMAP guardrail #7.
 - Phase 1 does **not** auto-execute fixes on production; `reversibility` only annotates, `recheck` only verifies in the sandbox. Auto-execute (with snapshot rollback) is phase 2, gated on a real lakehouse.
+- Column-level short-circuit and L1 grey-zone wake-up (`grey_zone_tables`) are reserved interfaces, not shipped — today L1/L2 operate at table granularity, and the grey-zone threshold is uncalibrated.
+
+### Measured
+
+- 360 tests green. CaseStore retrieval: structured benchmark P@3 0.25 (bare) → **1.00** (four-layer), noise pruning rate **1.0**, Oracle recall **1.0**; DiagDBench open-set OOD at `min_raw_sim=0.40` → FRR **2.7%** / TRR **98.3%**.
 
 ## [0.3.0] - 2026-11-21
 
