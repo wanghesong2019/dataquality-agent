@@ -6,7 +6,7 @@ from dataquality_agent.config import Settings
 from dataquality_agent.data.lineage import Lineage
 from dataquality_agent.detection import rules, stats
 from dataquality_agent.detection.base import DETECTORS
-from dataquality_agent.detection.catalog import load_assertions
+from dataquality_agent.detection.catalog import default_assertions, load_assertions
 from dataquality_agent.detection.semantic import run_semantic_checks
 from dataquality_agent.models import Anomaly
 
@@ -120,6 +120,45 @@ DETECTORS.update({
     "l2_semantic": _L2Semantic(),
 })
 
+# L1/L2 检测器硬编码依赖的表（表可用性检查需要知道「哪些表该存在」）
+_HARDCODED_TABLES = {"daily_metrics", "dwd_orders", "dwd_order_items", "dwd_reviews"}
+
+
+def _expected_tables(assertions) -> set[str]:
+    """表可用性检查的「期望表」= 声明式断言引用的表 + L1/L2 硬编码表。"""
+    if assertions is None:
+        assertions = default_assertions()
+    tables = set(_HARDCODED_TABLES)
+    for a in assertions:
+        tables.add(a.table)
+        tables.add(a.child_table)
+        tables.add(a.parent_table)
+    tables.discard(None)
+    return tables
+
+
+def _bucket(name: str) -> str:
+    """检测器名 → 层桶：l1_*→l1 / l2_*→l2 / 其余（l0_* 及无前缀）→l0。"""
+    if name.startswith("l1_"):
+        return "l1"
+    if name.startswith("l2_"):
+        return "l2"
+    return "l0"
+
+
+def _run_one(report: DetectionReport, name: str, det, adapter, ctx) -> None:
+    """跑单个检测器：隔离失败、打层标签、记耗时。"""
+    t0 = time.time()
+    try:
+        found = det.detect(adapter, ctx)
+        for a in found:
+            a.layer = name.split("_")[0]  # l0_rules→l0 / l1_*→l1 / l2_*→l2
+        report.anomalies += found
+    except Exception:
+        report.stats[name] = -1.0  # 隔离：单检测器失败不拖垮整次巡检
+    else:
+        report.stats[name] = round(time.time() - t0, 4)
+
 
 def run_detection(adapter, detectors=None, *,
                   current_date: str | None = None,
@@ -153,6 +192,7 @@ def run_detection(adapter, detectors=None, *,
     if null_rate_threshold is None:
         null_rate_threshold = Settings().null_rate_threshold
 
+    assertions = load_assertions(assertions_path) if assertions_path else None
     ctx = {
         "watermarks": watermarks,
         "current_date": current_date,
@@ -161,18 +201,33 @@ def run_detection(adapter, detectors=None, *,
         "zscore_threshold": zscore_threshold,
         "distribution_alpha": distribution_alpha,
         "null_rate_threshold": null_rate_threshold,
-        "assertions": load_assertions(assertions_path) if assertions_path else None,
+        "assertions": assertions,
+        # 短路字段（表级短路 + L2 门控），后续检测器读这些键跳过
+        "fatal_tables": set(),
+        "empty_tables": set(),
+        "skip_l2_tables": set(),
+        "grey_zone_tables": set(),  # 预留：L1 灰区唤醒 L2（本期不实现）
     }
 
+    # L0 首位：表可用性检查（表不存在/空表 → 短路后续层）
+    present_tables = set(adapter.list_tables())
+    if present_tables:
+        av, fatal, empty = rules.check_table_availability(adapter, _expected_tables(assertions))
+        for a in av:
+            a.layer = "l0"
+        report.anomalies += av
+        ctx["fatal_tables"] = fatal
+        ctx["empty_tables"] = empty
+        report.stats["l0_table_availability"] = len(av)
+
+    # 三段调度：L0 → L1 → L2（按检测器名前缀分桶，段间通过 ctx 传短路信息）
+    buckets: dict[str, list] = {"l0": [], "l1": [], "l2": []}
     for name, det in dets.items():
-        t0 = time.time()
-        try:
-            found = det.detect(adapter, ctx)
-            for a in found:
-                a.layer = name.split("_")[0]  # 检测器名前缀即层：l0_rules→l0 / l1_*→l1 / l2_*→l2
-            report.anomalies += found
-        except Exception:
-            report.stats[name] = -1.0  # 隔离：单检测器失败不拖垮整次巡检
-        else:
-            report.stats[name] = round(time.time() - t0, 4)
+        buckets[_bucket(name)].append((name, det))
+    for name, det in buckets["l0"]:
+        _run_one(report, name, det, adapter, ctx)
+    for name, det in buckets["l1"]:
+        _run_one(report, name, det, adapter, ctx)
+    for name, det in buckets["l2"]:
+        _run_one(report, name, det, adapter, ctx)
     return report

@@ -80,3 +80,56 @@ def test_anomalies_tagged_with_layer():
 
     report = run_detection(_Adapter(), detectors={"l1_volume": _OneAnomaly()})
     assert [a.layer for a in report.anomalies] == ["l1"]
+
+
+def test_run_detection_orders_layers():
+    """三段调度：L0 检测器全在 L1 前、L1 全在 L2 前（按名前缀分桶，与注册顺序无关）。"""
+    order = []
+
+    class _D:
+        def __init__(self, name):
+            self.name = name
+
+        def detect(self, adapter, ctx):
+            order.append(self.name)
+            return []
+
+    class _A:
+        def list_tables(self):
+            return []
+
+        def execute(self, q):
+            return []
+
+    detectors = {"l2_z": _D("l2_z"), "l1_b": _D("l1_b"), "l0_a": _D("l0_a"), "l1_c": _D("l1_c")}
+    run_detection(_A(), detectors=detectors)
+    assert [n.split("_")[0] for n in order] == ["l0", "l1", "l1", "l2"]
+
+
+def test_run_detection_reports_table_missing_and_empty():
+    """表可用性检查（L0 首位）：表不存在 → table_missing，空表 → empty_table，层标 l0。"""
+
+    class _A:
+        def __init__(self, counts):
+            self.counts = counts  # {table: row_count | None(缺失)}
+
+        def list_tables(self):
+            return [t for t, n in self.counts.items() if n is not None]
+
+        def describe_table(self, t):
+            return ["c"] if self.counts.get(t) is not None else []
+
+        def execute(self, q):
+            import re
+            m = re.search(r"FROM\s+(\w+)", q)
+            t = m.group(1) if m else ""
+            n = self.counts.get(t)
+            return [[n]] if n is not None else []
+
+    ad = _A({"orders": 100, "payments": None, "reviews": 0})
+    report = run_detection(ad, detectors={})
+    missing = {a.table for a in report.anomalies if a.type == "table_missing"}
+    empty = {a.table for a in report.anomalies if a.type == "empty_table"}
+    assert "payments" in missing
+    assert "reviews" in empty
+    assert all(a.layer == "l0" for a in report.anomalies)
