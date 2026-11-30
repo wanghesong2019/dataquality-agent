@@ -387,6 +387,8 @@
 **本项目怎么答**：
 > 检测层是「断言 + 证据」架构：`WarehouseAdapter` 四原语（execute/list_tables/describe_table/row_count，`adapters/base.py`）是取证据的**唯一只读接口**（DuckDB/Postgres 两个实现，接口层就没有写能力）；`Detector` 协议（`detection/base.py`：`name` + `detect(adapter, ctx) -> list[Anomaly]`）+ 注册表 `DETECTORS` 让每个检测器是独立可插拔步骤、单个失败隔离（`stats[name]` 记 -1.0 不拖垮整次巡检）；L0 规则已抽成**声明式断言目录**（`detection/catalog.py`：YAML 声明 `unique/not_null/null_rate/value_range/referential` → 编译成 detector，v0.3）。L1 统计 / L2 语义照旧，但都统一产出带 `Evidence` 的 `Anomaly`。
 
+> **三级漏斗调度（v0.4 新增）**：`run_detection` 按检测器名前缀 `l0_/l1_/l2_` 分桶成三段**顺序执行**（`detection/runner.py`），段间通过 `ctx` 传短路信息——不是扁平全跑。L0 首位插**表可用性检查**（`check_table_availability`）：表不存在 → `table_missing`（fatal，抑制整表所有层）、空表 → `empty_table`（支持 `allow_empty` 白名单，跳过明细断言 + L2、保留 L1 freshness/lineage），把「表被删/清空」的次生异常风暴收口成一个根因。L1 的 `schema_drift` 检出关键列 removed（高危破坏）→ 写 `ctx.skip_l2_tables` 阻断 L2；L2 只在白名单表（`dwd_orders`/`dwd_order_items`）且非 fatal/empty/skip_l2 时触发，采样 `LIMIT 30` 下推。**诚实边界**：列级短路 + L1 灰区唤醒（`grey_zone_tables` 接口已预留）排后——当前 L1/L2 是表级、无列级对象；灰区阈值未标定，本期只做「表级短路 + L2 白名单门控」。
+
 > **声明式 vs 内置（诚实边界）**：YAML 目录只覆盖「可通用化」的 5 类结构约束；Olist 特有业务不变式（时间倒挂/未来日期/跨表金额/状态/邮编一致）因跨表跨列、要造 SQL DSL，保持硬编码作「内置检查」（`run_consistency_checks`），两条都满足断言统一，只是 declaration 语法不同（YAGNI，不为一类复杂公式造图灵完备的声明语言）。
 
 > **L2 语义检测（已优化）**：固定大小的列画像（cardinality/null 率/min-max/随机示例值，token 不随行数增长）+ 数据字典 + "Fail if" 失败用例。L2 仍是兜底层、不进确定性 eval，属加分项。
