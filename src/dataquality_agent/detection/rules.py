@@ -247,3 +247,41 @@ def run_consistency_checks(adapter) -> list[Anomaly]:
     anomalies += check_state_conflict(adapter)
     anomalies += check_zip_inconsistency(adapter)
     return anomalies
+
+
+def check_table_availability(adapter, expected_tables, allow_empty=None):
+    """L0 首位：表可用性检查。返回 (anomalies, fatal_tables, empty_tables)。
+
+    - 表不存在（describe_table 空/抛异常）→ `table_missing` 异常，进 fatal（抑制整表后续层）。
+    - 空表（COUNT(*)=0 且非豁免）→ `empty_table` 异常，进 empty（跳过明细 L0 + L2，保留 L1 freshness/lineage）。
+    - `allow_empty` 白名单（日志表/临时表等合法空表）豁免。
+    """
+    allow_empty = allow_empty or set()
+    anomalies: list[Anomaly] = []
+    fatal: set[str] = set()
+    empty: set[str] = set()
+    for table in expected_tables:
+        if not table:
+            continue
+        try:
+            cols = adapter.describe_table(table)
+        except Exception:
+            cols = None  # 不可访问（权限/损坏）→ 视同缺失
+        if not cols:
+            anomalies.append(Anomaly(
+                type="table_missing", table=table, severity="high",
+                evidence=Evidence(actual=f"table {table} missing"),
+            ))
+            fatal.add(table)
+            continue
+        try:
+            n = adapter.execute(f"SELECT COUNT(*) FROM {table}")[0][0]
+        except Exception:
+            continue  # 计数失败 → 不判空表（非致命）
+        if n == 0 and table not in allow_empty:
+            anomalies.append(Anomaly(
+                type="empty_table", table=table, severity="high",
+                evidence=Evidence(actual=f"table {table} is empty"),
+            ))
+            empty.add(table)
+    return anomalies, fatal, empty
