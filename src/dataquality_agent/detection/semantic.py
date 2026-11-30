@@ -70,10 +70,10 @@ def _parse_findings(resp: dict) -> list[dict]:
     return []
 
 
-def _column_profile(adapter, table: str, cols: list[tuple[str, str]]) -> dict:
+def _column_profile(adapter, table: str, cols: list[tuple[str, str]], sample_limit: int = 30) -> dict:
     """固定大小的列画像：cardinality / null 率 / min-max / 示例值。
 
-    每列只有固定几个数字 + 最多 5 个随机示例值，token 成本不随行数增长。
+    每列只有固定几个数字 + 最多 sample_limit 个随机示例值，token 成本不随行数增长。
     """
     profile: dict = {}
     for col_name, col_type in cols:
@@ -83,7 +83,7 @@ def _column_profile(adapter, table: str, cols: list[tuple[str, str]]) -> dict:
         )[0]
         total, cardinality, null_cnt, min_v, max_v = row
         exemplars = [r[0] for r in adapter.execute(
-            f"SELECT DISTINCT {col_name} FROM {table} ORDER BY random() LIMIT 5"
+            f"SELECT DISTINCT {col_name} FROM {table} ORDER BY random() LIMIT {sample_limit}"
         )]
         profile[col_name] = {
             "type": col_type,
@@ -96,17 +96,26 @@ def _column_profile(adapter, table: str, cols: list[tuple[str, str]]) -> dict:
     return profile
 
 
-def run_semantic_checks(adapter, model=None) -> list[Anomaly]:
-    """对每张 DWD 表做列画像 + 数据字典，让 LLM 找语义异常。
+DEFAULT_SEMANTIC_TABLES = ("dwd_orders", "dwd_order_items")
 
-    model 缺省（None）时跳过——L2 是兜底层、非必需；eval 不传 model 时干净数据不报。
+
+def run_semantic_checks(adapter, model=None, tables=None, skip_tables=None, sample_limit: int = 30) -> list[Anomaly]:
+    """对白名单表做列画像 + 数据字典，让 LLM 找语义异常。
+
+    - model 缺省（None）跳过——L2 是兜底层、非必需。
+    - tables 白名单（缺省 DEFAULT_SEMANTIC_TABLES）；skip_tables（fatal/empty/skip_l2）里的表跳过、不调 LLM。
+    - sample_limit 控制列画像 exemplar 的 LIMIT 下推（严控 token）。
     """
     if model is None:
         return []
+    tables = tables or DEFAULT_SEMANTIC_TABLES
+    skip_tables = skip_tables or set()
     anomalies: list[Anomaly] = []
-    for table in ("dwd_orders", "dwd_order_items"):
+    for table in tables:
+        if table in skip_tables:
+            continue
         cols = list(adapter.describe_table(table).items())
-        profile = _column_profile(adapter, table, cols)
+        profile = _column_profile(adapter, table, cols, sample_limit)
         codec = TABLE_CODECS.get(table, {})
         prompt = (
             "You are a data quality semantic auditor. Below is the table's data dictionary (field meaning + valid "

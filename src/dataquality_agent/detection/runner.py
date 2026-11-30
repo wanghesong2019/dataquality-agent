@@ -80,7 +80,11 @@ class _L1Schema:
     def detect(self, adapter, ctx):
         if ctx["expected_schema"]:
             curr_schema = {t: adapter.describe_table(t) for t in ctx["expected_schema"]}
-            return stats.detect_schema_drift(curr_schema, ctx["expected_schema"])
+            anomalies = stats.detect_schema_drift(curr_schema, ctx["expected_schema"])
+            for a in anomalies:
+                if "removed:" in (a.evidence.actual or ""):
+                    ctx["skip_l2_tables"].add(a.table)  # 关键列缺失（高危破坏）→ 阻断 L2
+            return anomalies
         return []
 
 
@@ -106,7 +110,9 @@ class _L2Semantic:
     name = "l2_semantic"
 
     def detect(self, adapter, ctx):
-        return run_semantic_checks(adapter, ctx["semantic_model"])
+        # L2 门控：跳过表级致命 / 空表 / schema 高危破坏的表
+        skip = ctx["fatal_tables"] | ctx["empty_tables"] | ctx["skip_l2_tables"]
+        return run_semantic_checks(adapter, ctx["semantic_model"], skip_tables=skip)
 
 
 DETECTORS.update({

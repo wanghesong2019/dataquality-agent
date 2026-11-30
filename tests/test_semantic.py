@@ -113,3 +113,20 @@ def test_semantic_filters_low_confidence():
     cols = [a.column for a in anomalies if a.type == "semantic"]
     assert "price" in cols
     assert "order_status" not in cols
+
+
+def test_l2_skips_tables_without_llm_call():
+    """skip_tables 里的表不调 describe_table、也不调 LLM（空表/fatal/skip_l2 短路）。"""
+    calls = []
+
+    class _Model:
+        def chat(self, messages, tools=None, tool_choice=None):
+            calls.append(1)
+            return {}
+
+    class _A:
+        def describe_table(self, t):
+            raise AssertionError("skip 时不应 describe_table")
+
+    out = run_semantic_checks(_A(), _Model(), tables=["dwd_orders"], skip_tables={"dwd_orders"})
+    assert out == [] and calls == []

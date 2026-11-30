@@ -133,3 +133,19 @@ def test_run_detection_reports_table_missing_and_empty():
     assert "payments" in missing
     assert "reviews" in empty
     assert all(a.layer == "l0" for a in report.anomalies)
+
+
+def test_schema_drift_removed_marks_skip_l2():
+    """schema_drift 高危（关键列 removed）→ 该表进 ctx.skip_l2_tables，阻断 L2。"""
+    from dataquality_agent.detection.runner import _L1Schema
+
+    ctx = {"expected_schema": {"orders": {"order_id": "str", "order_status": "str"}},
+           "skip_l2_tables": set()}
+
+    class _A:
+        def describe_table(self, t):
+            return {"order_id": "str"}  # 缺 order_status → removed
+
+    anomalies = _L1Schema().detect(_A(), ctx)
+    assert any(a.type == "schema_drift" for a in anomalies)
+    assert ctx["skip_l2_tables"] == {"orders"}
