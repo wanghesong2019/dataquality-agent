@@ -41,7 +41,7 @@ Traditional data-quality tools (Great Expectations, Soda, Deequ, Griffin) **dete
 ┌  Thin platform shell (optional)  dqagent serve → FastAPI + dashboard + HITL
 ├────────────────────────────────────────────────────────────
 ├  Core library  dataquality_agent  (pip install / import)
-│    Detectors (L0 rules · L1 statistical · L2 semantic)      ← pluggable
+│    Detectors (L0 rules → L1 statistical → L2 semantic; tiered funnel & short-circuit)   ← pluggable
 │    Thin attribution (deterministic evidence assembly + one LLM call)
 │    Remediation (Executor + Critic) · HITL approval · Re-check (sandbox) · Report
 │        │  all reads go through one interface
@@ -82,13 +82,14 @@ dqagent run --dir ./demo
 
 ## Features
 
-- **Three-layer detection** — L0 deterministic rules (null/unique/range/referential/cross-table) · L1 statistical (freshness/volume/distribution/schema/lineage) · L2 LLM semantic.
+- **Tiered detection funnel** — L0 rules → L1 statistical → L2 semantic, scheduled as three staged tiers with table-level short-circuit and an L2 whitelist gate. [Read more →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/tiered-funnel)
 - **Declarative L0 assertions** — declare `unique` / `not_null` / `null_rate` / `value_range` / `referential` checks in YAML; the framework compiles them into evidence-carrying detectors (`dqagent detect --assertions`).
 - **Warehouse connectors** — `DuckDBAdapter` (reference) + `PostgresAdapter` (psycopg3); the kernel reads every warehouse through the one `WarehouseAdapter` interface.
 - **Thin attribution** — a deterministic step assembles an evidence package (anomaly evidence + lineage + schema + similar cases), then a single LLM call turns it into a root-cause diagnosis.
+- **CaseStore four-layer anti-noise retrieval** — past incidents are retrieved through fingerprint folding → prefilter → masking/bucketing → causal+utility rerank, so precision holds as the store grows. [Read more →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/casestore-retrieval)
 - **Remediation + HITL + re-check** — Executor + Critic generate risk-graded fixes graded by **rollback-ability** (`reversible` / `reversible_side_effect` / `irreversible`); high-risk and irreversible fixes require human approval; every fix is re-checked in an isolated **sandbox** (apply → re-run detection → mark `resolved`). The agent never mutates production.
 - **Read-only SQL guard** — every agent SQL goes through `SafeSQL` (SELECT-only, table whitelist, row cap).
-- **Live dashboard** — `dqagent serve` serves a 7-beat interactive dashboard (lineage DAG · detect · attribute · remediate · approve · re-check · observability bill).
+- **Live dashboard** — `dqagent serve` serves a 7-beat interactive dashboard (lineage DAG · detect · attribute · remediate · approve · re-check · observability bill). [Read more →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/dashboard)
 - **Evaluation harness** — quantified detection F1 / attribution accuracy / remediation success (reversible vs data-loss split) / end-to-end / cost-latency.
 
 ## Evaluation
@@ -112,14 +113,17 @@ Run the deterministic no-LLM gate locally: `pytest -q` (299 tests) — it runs t
 ```
 src/dataquality_agent/
 ├── adapters/        # WarehouseAdapter protocol + DuckDBAdapter + PostgresAdapter
-├── detection/       # Detector protocol + registry, L0/L1/L2 + declarative catalog
+├── detection/       # Detector protocol + registry, L0→L1→L2 tiered funnel + declarative catalog
 ├── agents/          # inspect, thin diagnose, remediate, hitl, recheck, report
 ├── eval/            # metrics, judge, harness, trajectory
 ├── api/             # FastAPI app, PatrolRuntime + RunStore, wiring
 ├── data/            # warehouse builder, lineage, injector, sample
 ├── tools/           # SafeSQL read-only guard
-├── rag/             # retriever, embedder, rerank
+├── rag/             # four-layer anti-noise retrieval (fold/prefilter/mask/rerank)
 └── cli.py           # dqagent CLI (init/detect/run/eval)
+
+app/                # dashboard SPA (index.html + JS/CSS)
+website/            # Docusaurus docs site
 ```
 
 ## Contributing

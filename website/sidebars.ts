@@ -18,6 +18,9 @@ const sidebars: SidebarsConfig = {
         'concepts/core-flow',
         'concepts/extension-points',
         'concepts/why-propose-only',
+        'concepts/tiered-funnel',
+        'concepts/casestore-retrieval',
+        'concepts/dashboard',
       ],
     },
     {

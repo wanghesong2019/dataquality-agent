@@ -41,7 +41,7 @@
 ┌  Thin platform shell (optional)  dqagent serve → FastAPI + dashboard + HITL
 ├────────────────────────────────────────────────────────────
 ├  Core library  dataquality_agent  (pip install / import)
-│    Detectors (L0 rules · L1 statistical · L2 semantic)      ← pluggable
+│    Detectors (L0 rules → L1 statistical → L2 semantic; tiered funnel & short-circuit)   ← pluggable
 │    Thin attribution (deterministic evidence assembly + one LLM call)
 │    Remediation (Executor + Critic) · HITL approval · Re-check (sandbox) · Report
 │        │  all reads go through one interface
@@ -82,13 +82,14 @@ dqagent run --dir ./demo
 
 ## 特性
 
-- **三层检测** —— L0 确定性规则（空值/唯一/值域/引用/跨表）· L1 统计（新鲜度/数据量/分布/schema/血缘）· L2 LLM 语义。
+- **三级漏斗调度** —— L0 规则 → L1 统计 → L2 语义，三段分桶调度 + 表级短路 + L2 白名单门控。[了解更多 →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/tiered-funnel)
 - **声明式 L0 断言** —— 用 YAML 声明 `unique` / `not_null` / `null_rate` / `value_range` / `referential` 检查，框架把它们编译成带证据的检测器（`dqagent detect --assertions`）。
 - **数仓连接器** —— `DuckDBAdapter`（参考实现）+ `PostgresAdapter`（psycopg3）；内核通过唯一的 `WarehouseAdapter` 接口读取每一个数仓。
 - **薄归因** —— 一个确定性步骤组装证据包（异常证据 + 血缘 + schema + 相似案例），再由一次 LLM 调用转成根因诊断。
+- **CaseStore 四层防噪检索** —— 指纹折叠 → 预过滤 → 掩码分桶 → 因果效用重排，案例库膨胀时精度不降。[了解更多 →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/casestore-retrieval)
 - **整改 + HITL + 复检** —— Executor + Critic 生成按**可回滚性**分级的修复方案（`可回滚` / `可回滚·有副作用` / `不可逆`）；高危与不可逆修复需人工审批；每条方案都在隔离**沙箱**里复检（应用 → 重跑检测 → 标 `resolved`）。Agent 从不改动生产。
 - **只读 SQL 护栏** —— 每条 Agent SQL 都经过 `SafeSQL`（仅 SELECT、表白名单、行数上限）。
-- **现场可交互 dashboard** —— `dqagent serve` 起一个七拍 dashboard（血缘 DAG · 检测 · 归因 · 整改 · 审批 · 复检 · 可观测账单）。
+- **现场可交互 dashboard** —— `dqagent serve` 起一个七拍 dashboard（血缘 DAG · 检测 · 归因 · 整改 · 审批 · 复检 · 可观测账单）。[了解更多 →](https://wanghesong2019.github.io/dataquality-agent/docs/concepts/dashboard)
 - **评估框架** —— 量化检测 F1 / 归因准确率 / 整改成功率（可逆 vs 数据丢失分开）/ 端到端 / 成本-耗时。
 
 ## 评测
@@ -112,14 +113,17 @@ dqagent run --dir ./demo
 ```
 src/dataquality_agent/
 ├── adapters/        # WarehouseAdapter 协议 + DuckDBAdapter + PostgresAdapter
-├── detection/       # Detector 协议 + registry，L0/L1/L2 + 声明式目录
+├── detection/       # Detector 协议 + registry，L0→L1→L2 三级漏斗 + 声明式目录
 ├── agents/          # inspect、thin diagnose、remediate、hitl、recheck、report
 ├── eval/            # 指标、judge、harness、trajectory
 ├── api/             # FastAPI 应用，PatrolRuntime + RunStore，wiring
 ├── data/            # 数仓构建、血缘、注入器、样本
 ├── tools/           # SafeSQL 只读护栏
-├── rag/             # retriever、embedder、rerank
+├── rag/             # 四层防噪检索（fold/prefilter/mask/rerank）
 └── cli.py           # dqagent CLI（init/detect/run/eval）
+
+app/                # dashboard 前端（index.html + JS/CSS）
+website/            # Docusaurus 文档站
 ```
 
 ## 参与贡献

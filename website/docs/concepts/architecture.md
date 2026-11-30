@@ -18,7 +18,7 @@ flowchart TD
 
     subgraph Core["Core library (pip install dataquality-agent)"]
         direction TB
-        Assert["Assert — detectors (L0 rules · L1 stats · L2 semantic) → Evidence on fail"]
+        Assert["Assert — detectors (L0 rules → L1 stats → L2 semantic; funnel & short-circuit) → Evidence on fail"]
         Diag["Diagnose — assemble evidence + one LLM call"]
         Rem["Remediate — executor proposes · critic reviews"]
         Hitl["HITL approval"]
@@ -50,8 +50,8 @@ The core runs a linear graph of five stages — but they are not five modules. T
 
 | Stage | Node | What it does |
 |---|---|---|
-| assert | `inspect` | runs L0/L1/L2 detectors; each failing assertion captures `Evidence` (query + offending rows + expected vs actual) |
-| diagnose | `diagnose` | deterministically assembles an evidence package (anomaly evidence + lineage + schema + similar cases), then makes **one** LLM call to attribute root cause |
+| assert | `inspect` | runs the [L0→L1→L2 funnel](./tiered-funnel) with table-level short-circuit; each failing assertion captures `Evidence` (query + offending rows + expected vs actual) |
+| diagnose | `diagnose` | deterministically assembles an evidence package (anomaly evidence + lineage + schema + [similar cases](./casestore-retrieval)), then makes **one** LLM call to attribute root cause |
 | remediate | `remediate` | an executor proposes a fix; a critic (deterministic rule gate + LLM) reviews it |
 | approve | `approve` | high-risk fixes pause for a human (HITL interrupt, persisted) |
 | report | `report` | emits the structured report — anomalies, diagnoses, proposals, approvals, and eval metrics |
@@ -62,7 +62,7 @@ See [Core flow](/docs/concepts/core-flow) for the stage-by-stage walk.
 
 ### Thin platform shell
 
-`dqagent` (the CLI) and the FastAPI app (`create_app` — `/patrol` + HITL + dashboard) are a convenience layer. Everything they do is a thin call into the core, so you can embed the same behavior in your own scheduler or platform. (A `dqagent serve` command that wraps `uvicorn` is on the roadmap.)
+`dqagent` (the CLI) and the FastAPI app (`create_app` — `/patrol` + HITL + dashboard) are a convenience layer. Everything they do is a thin call into the core, so you can embed the same behavior in your own scheduler or platform. (`dqagent serve` runs the [interactive dashboard](./dashboard).)
 
 ### Core library
 
