@@ -8,6 +8,27 @@ description: Release notes for DQAgent.
 
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/): `0.x` allows breaking changes; `1.0` freezes the public API, CLI, and evaluation methodology.
 
+## [0.4.0] — 2026-12-01
+
+Pushdown plugin positioning, reversibility-graded remediation with sandbox re-check, the tiered detection funnel, four-layer anti-noise CaseStore retrieval, and a live dashboard.
+
+### Added
+
+- `Remediation.reversibility` — deterministic rollback-ability grade (`reversible` / `reversible_side_effect` / `irreversible`), the auto-fix vs human-gate boundary.
+- `agents/recheck.py` — a sandbox re-check node (apply fix → re-run detection → mark `resolved`).
+- 7-beat dashboard (`dqagent serve`): lineage DAG · detection funnel · attribution · remediation · approval · re-check · observability bill.
+- **Tiered detection funnel** — L0→L1→L2 as three staged tiers with table-level short-circuit (`table_missing` fatal / `empty_table` + `allow_empty` whitelist); a `schema_drift` with a removed column blocks L2; L2 gated behind a whitelist + `LIMIT 30` sampling.
+- **CaseStore four-layer anti-noise retrieval** — fingerprint folding → type/dynamics prefilter → masking/bucketing → causal+utility rerank, with a raw-cosine OOD gate (`min_raw_sim`). The query carries only observable `anomaly_type`, never `root_cause`.
+
+### Changed
+
+- `build_graph` flow is `inspect → diagnose → remediate → approve → recheck → report`.
+- `run_detection` schedules detectors as three staged tiers instead of a flat loop.
+
+### Measured
+
+- 360 tests green. CaseStore: structured P@3 0.25 → 1.00, NPR 1.0, Oracle recall 1.0; DiagDBench OOD τ=0.40 → FRR 2.7% / TRR 98.3%.
+
 ## [0.3.0] — 2026-11-21
 
 First real warehouse connector + declarative L0 assertion catalog — "everything is an assertion" moves from a runtime structure to a configuration-time declaration.
