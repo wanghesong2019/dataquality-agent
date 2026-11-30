@@ -19,3 +19,6 @@ demo/
 
 # 推广文章（不随仓库发布）
 articles/
+
+# 三端同步产物（git bundle，不进库）
+*.bundle
